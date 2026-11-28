@@ -1,13 +1,32 @@
-import { registerOTel } from "@vercel/otel";
+import { W3CTraceContextPropagator } from "@opentelemetry/core";
+import { BatchSpanProcessor, type SpanExporter } from "@opentelemetry/sdk-trace-base";
+import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel";
+
+import { redactionFailed } from "@/modules/metrics";
 
 import type { Tracing } from "../port";
+import { RedactingExporter, RedactingProcessor } from "./redacting";
 
-/** OpenTelemetry: spans go to the collector at OTEL_EXPORTER_OTLP_ENDPOINT. */
+/** The span pipeline: vetted before the batch holds a span, and again before the wire. */
+export function redactingProcessor(exporter: SpanExporter): RedactingProcessor {
+  const dropped = () => redactionFailed("traces");
+  return new RedactingProcessor(
+    new BatchSpanProcessor(new RedactingExporter(exporter, dropped)),
+    dropped,
+  );
+}
+
+/** OpenTelemetry: spans go to the collector at OTEL_EXPORTER_OTLP_ENDPOINT, through the
+ * redaction boundary (src/lib/redact.ts); only W3C trace context is propagated, never baggage. */
 export function otelTracing(register: typeof registerOTel = registerOTel): Tracing {
   return {
     enabled: true,
     start(serviceName) {
-      register({ serviceName });
+      register({
+        serviceName,
+        spanProcessors: [redactingProcessor(new OTLPHttpProtoTraceExporter())],
+        propagators: [new W3CTraceContextPropagator()],
+      });
     },
   };
 }
