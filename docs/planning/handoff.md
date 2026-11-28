@@ -4,6 +4,18 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-26)
+- **Phase D, the factory UI slices 1–3, in review on `feat/ui-redesign-1`** (2026-11-28; direction decided by Saravana
+  2026-11-28: the recommended mix; [plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 1–3"). Code map: engine
+  `overview.py` (status phrase, health card, `primary`, `factory_status`, `estimate`) and `timeline.py`
+  (`of_product`), actions `get_product_overview` and `get_estimate`, `HealthView.sign_in` / `summary`; web
+  `src/simple.tsx` (the switch), `App.tsx` (shell), `pages/HomePage.tsx`, `pages/NewProductPage.tsx` (replaces
+  `ProductsPage.tsx`), `components/ProductOverview.tsx` (What's next, health card, timeline), `pages/ProductPage.tsx`.
+  Tests: `engine/tests/test_overview.py`, `engine/tests/test_timeline.py`, `web/e2e/ui_redesign.py` (CI `e2e`, after
+  the smoke test, which follows the new pages). **Live check (Saravana):** `make upgrade`; in Simple, open Home, a
+  delivered product and New product at phone width and on the desktop, light and dark; turn on "Show engineering
+  details" from the user menu and see the detail come back in place; with a live product, see "Users reach version N"
+  and the timeline's versions, then repeat the drift drill and watch the incident appear on the timeline and in
+  "What's next". Then run the rehearsal by hand (someone new, keyboard only, 320 px) and record it in the plan.
 - **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
   first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),

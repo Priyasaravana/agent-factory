@@ -697,6 +697,16 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   on demand). The signature page is the product page: is it healthy, what changed, what next (health card with app
   and telemetry health apart, release and incident timeline). Core, not a paid feature. If the phase runs short,
   slices 1–3 first and 4–6 before the rehearsal.
+  **Direction decided by Saravana 2026-11-28: the recommended mix.** 🟡 **Slices 1–3 built 2026-11-28 on
+  `feat/ui-redesign-1`:** the shell (Work and Factory groups, one health dot from the engine, the practice banner,
+  no `/auth/me` in local mode, the "Show engineering details" switch), Home (what waits first, filter chips, a guided
+  empty start) with New product and Bring a repository on their own pages and the engine's estimate under Create,
+  and the product page (one "What's next" from the engine, the health card with app and telemetry apart, the release
+  and incident timeline, More menu). Engine: `overview.py`, `timeline.py`, `GET /api/products/{id}/overview`,
+  `GET /api/estimate`, `HealthView.sign_in` / `summary`. Checks: `web/e2e/ui_redesign.py` in CI `e2e`. **Left:**
+  slices 4–6, the factory scope and two-factory test (after telemetry's factory id), the rehearsal with a seeded
+  incident and a person, the rest of UI-24; questions 2–6 of the plan are built on its proposed answers until
+  Saravana says otherwise.
 - **Done when (paid features):** each works on the enterprise image and is absent from core; safety features stay
   in core.
 - **Done when (the UI, core; its own criterion, since the "absent from core" gate above doesn't apply to it):** every

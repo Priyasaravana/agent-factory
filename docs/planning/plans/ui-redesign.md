@@ -1,7 +1,9 @@
 # Plan: the factory UI, simple by default (design review 2026-11-26)
 
-Status: **proposed**. Placed in **phase D, before the release** by Saravana (2026-11-26): mockups first, two or
-three directions to choose from. The direction is still his call (open questions at the end).
+Status: **slices 1–3 built** (`feat/ui-redesign-1`, 2026-11-28); slices 4–6 to come. Placed in **phase D, before the
+release** by Saravana (2026-11-26): mockups first, two or three directions to choose from. **Direction decided by
+Saravana 2026-11-28: the recommended mix** (Guided for the first product, Quiet for daily work, Console-style detail
+on demand). Questions 2–6 at the end are still his; slices 1–3 assume the proposed answers (listed there).
 
 Revised 2026-11-27 for the second review of #219 (held for a tenant boundary): every page and link the UI serves
 is scoped to one factory, validated by the server, with client caches keyed to it and a two-factory test (below,
@@ -225,11 +227,45 @@ scope on every read the UI makes.
 values named above), so they run beside them; if the phase is short, slices 1–3 come first and 4–6 may follow in
 phase E before the rehearsal.
 
+## Built: slices 1–3 (2026-11-28, `feat/ui-redesign-1`)
+- **Shell (UI-01 to UI-07):** nav groups Work (Home, Insights) and Factory (Workflows, Skills, Integrations, People;
+  admins only, People only with sign-in on); one health dot whose words come from the engine (`HealthView.summary`,
+  `overview.factory_status`); the practice-mode banner; local mode has no Account item and no `/auth/me` request
+  (`HealthView.sign_in`); API reference under Help in the user menu; a one-line brand; the "Show engineering details"
+  switch in the user menu (`web/src/simple.tsx`, per browser; an old `?view=advanced` link turns it on once). A new
+  install follows the system's light or dark setting. The `/orders` and `/line` redirects are kept (question 6).
+- **Home and New product (UI-10 to UI-14):** Home leads with what waits on a person (`GET /api/attention`), then the
+  products with filter chips; New product is its own page (`/new`) asking "What is it?" in plain words (web app,
+  API, improve a repository), with the stack cards and a written spec under engineering details; "Bring a
+  repository" is its own start (`/new/repository`); an empty factory opens on three plain starts and a sample in
+  practice mode; under Create, the engine's estimate (`GET /api/estimate`, `overview.estimate`, from this factory's
+  own deliveries in the last 90 days, never guessed).
+- **Product page (UI-20 to UI-24, the signature page):** the status phrase once in the title row
+  (`overview.status_line`); one "What's next" card from the engine (`ProductOverview.next`, `overview.primary`: what
+  blocks before what is optional, a product's own incident first); the health card with the app and telemetry on
+  separate lines (`overview.health`; telemetry says "Not set up" until phase C's telemetry fills it); the release and
+  incident timeline (`timeline.of_product`, served by `GET /api/products/{id}/overview`; each version that went live
+  opens its signed record); Retire, Archive, open the app and copy the link under More. Lanes, the run's summary line,
+  the release strategy, the work items, the requirements and the history stay under engineering details; the
+  readiness Level reads "the code kept to the factory's standard" in Simple.
+- **Checks:** `engine/tests/test_overview.py`, `engine/tests/test_timeline.py` (pure, and the endpoints over HTTP);
+  `web/e2e/ui_redesign.py` (CI `e2e`): every page at 390 px and 320 CSS px in light and dark with no sideways scroll,
+  the plain-words test on Home, New product, Bring a repository and the product page in Simple, at most one primary
+  action per page and on the product page the engine's, the keyboard-only path from Home to a product's next step at
+  320 CSS px, and the switch changing nothing in the URL. Insights got the one fix it needed to fit a phone.
+- **Not done yet:** the factory scope and its two-factory test (no factory id exists yet; telemetry §3a introduces
+  the trusted factory id, and the scope check lands with or after it); the rehearsal's seeded incident (practice
+  mode can't inject one from outside yet; the keyboard path is scripted without it, and the person's run is still
+  to do); UI-24's remaining fields (resume time on the waiting banner, spend beside the budget, strategy on the
+  release card, the spec's approver, the PR's merge state).
+
 ## Open questions for Saravana
-1. Which direction: A, B, C, or a mix? Recommended in the review: Guided for the first product, Quiet for daily
-   work, Console-style detail on demand (above).
-2. Advanced as a per-user switch (proposed), or only "Details" sections per page?
-3. The stack in plain words on the create form, with the stack cards under Advanced: agreed?
-4. Light or dark as the default for a new install?
-5. The public site: a GitHub Pages site under the project now, or wait for the name and trademark (phase E)?
-6. Remove the `/orders` and `/line` redirects for v0.1.0?
+1. ~~Which direction~~ **Decided 2026-11-28: the recommended mix.**
+2. Advanced as a per-user switch (proposed), or only "Details" sections per page? *Built as proposed: a per-user
+   switch.*
+3. The stack in plain words on the create form, with the stack cards under Advanced: agreed? *Built as proposed.*
+4. Light or dark as the default for a new install? *Built: follow the device's setting (Quiet leans light); the user
+   menu pins either.*
+5. The public site: a GitHub Pages site under the project now, or wait for the name and trademark (phase E)? *Assumed:
+   wait for phase E (slice 6).*
+6. Remove the `/orders` and `/line` redirects for v0.1.0? *Assumed: keep them for now.*
