@@ -10,11 +10,29 @@ export const MASK = "***";
 
 export class RedactionError extends Error {}
 
-// keys whose values are never kept, whatever they hold
-const CREDENTIAL_KEY =
-  /(authorization|cookie|password|passwd|secret|token|api[_-]?key|credential)/i;
-const URL_KEYS = new Set(["url.full", "url.path", "http.url", "http.target"]);
-const DROP_KEYS = new Set(["url.query"]); // a query string is never exported
+export const LOG_ATTRIBUTES = new Set([
+  "check",
+  "route",
+  "http.route",
+  "http.request.method",
+  "http.response.status_code",
+  "request_id",
+  "exception.type",
+]);
+export const SPAN_ATTRIBUTES = new Set([
+  "http.method",
+  "http.request.method",
+  "http.route",
+  "http.scheme",
+  "url.scheme",
+  "http.status_code",
+  "http.response.status_code",
+  "next.route",
+  "next.span_type",
+  "error.type",
+]);
+export const EVENT_ATTRIBUTES = new Set(["exception.type", "exception.escaped"]);
+export const DROPPED_BODY = "telemetry_redaction_failed";
 const TOKEN_PATTERNS = [
   /\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bsk-[A-Za-z0-9_-]{8,}/g,
@@ -66,7 +84,7 @@ export type Value = Scalar | Scalar[];
 export function redactValue(v: unknown, key = ""): Value {
   if (typeof v === "boolean" || typeof v === "number") return v;
   if (typeof v === "string") {
-    return redactText(URL_KEYS.has(key) ? (v.split("?", 1)[0] ?? "").split("#", 1)[0]! : v);
+    return redactText(v);
   }
   if (Array.isArray(v)) {
     if (v.length > 64) throw new RedactionError(`${key}: too many items to vet`);
@@ -78,13 +96,14 @@ export function redactValue(v: unknown, key = ""): Value {
   throw new RedactionError(`${key}: a ${typeof v} value is not vetted`);
 }
 
-/** Credential-like keys and query strings dropped, every other value vetted. */
+/** Keep declared keys and vet their values before either output. */
 export function redactAttributes(
   attrs: Record<string, unknown> | undefined,
+  allowed: ReadonlySet<string>,
 ): Record<string, Value> {
   const out: Record<string, Value> = {};
   for (const [k, v] of Object.entries(attrs ?? {})) {
-    if (v === undefined || v === null || DROP_KEYS.has(k) || CREDENTIAL_KEY.test(k)) continue;
+    if (v === undefined || v === null || !allowed.has(k)) continue;
     out[k] = redactValue(v, k);
   }
   return out;
@@ -98,9 +117,4 @@ export function resourceAttributes(env: Env = process.env): Record<string, strin
   }
   out["service.name"] ??= "app";
   return out;
-}
-
-/** The service name with only safe characters: used where nothing may be vetted (a dropped record). */
-export function safeServiceName(env: Env = process.env): string {
-  return (env.OTEL_SERVICE_NAME ?? "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 200) || "app";
 }

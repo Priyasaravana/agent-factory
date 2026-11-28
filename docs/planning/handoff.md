@@ -17,7 +17,13 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   `modules/logging/adapters/pino.ts` and `otlp-bridge.ts`, `modules/tracing/adapters/otel.ts` and `redacting.ts`,
   the metrics port's `redactionFailed`). Tests: `tests/test_log_contract.py`, `tests/test_factory_metrics.py`
   (promtool when `PROMTOOL` or `promtool` is found; CI installs it), `tests/test_telemetry_redaction.py`
-  (`tests/fake_otlp.py`), and each pack's own tests. **Live check (Saravana):** in the PR.
+  (`tests/fake_otlp.py`), and each pack's own tests. The PR #224 review follow-up checks the Python
+  emitter failure path, applies pack attribute allow-lists, initializes the bridge with the persisted factory
+  identity, bounds metric series, records the outcome after artifact validation and reuses one trace root
+  across resumes. The Next.js production server emitted a correlated readiness log with export off.
+  A dry-run factory CLI sent logs and spans to the pinned collector, and the trace ID matched stdout and
+  the signed evidence manifest. **Live check (Saravana):**
+  [verify telemetry O1–O3](../upgrading.md#verify-telemetry-o1o3).
 - **Merged since 2026-11-26:** phase C's open core seam (#220) and phase D part 1, SSO with OIDC (#221). Their live
   checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
   the entries below, kept for that.

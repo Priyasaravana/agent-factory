@@ -2,7 +2,7 @@
 
 One registry per process (never prometheus_client's global one, so tests and imports stay
 independent). Every label comes from a fixed or vetted set: station handlers (`HANDLER_INFO`),
-change statuses, models and agent roles cut to a safe shape. No label carries free text, an id, a
+change statuses, model families and built-in agent roles. No label carries free text, an id, a
 user or a value from a request (§4).
 
 Changes running, queued and waiting are read from the state store at scrape time, so a restart
@@ -12,7 +12,6 @@ from the process start, as Prometheus counters do.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -21,7 +20,24 @@ from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
-_SAFE = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
+AGENT_ROLES = frozenset(
+    {
+        "architect",
+        "assessor",
+        "checker",
+        "designer",
+        "developer",
+        "devops",
+        "intake",
+        "repo-developer",
+        "repo-reviewer",
+        "retro",
+        "reviewer",
+        "suggest",
+        "verifier",
+    }
+)
+MODEL_FAMILIES = ("haiku", "sonnet", "opus")
 WAITING = {
     "paused_limits": "limits",  # a model usage window or a throttle
     "held": "person",
@@ -34,10 +50,18 @@ STATION_BUCKETS = (1, 5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200)
 SIGNALS = ("logs", "traces", "metrics")
 
 
-def label(value: Any, other: str = "other") -> str:
-    """A label value that is safe and bounded: anything unusual becomes `other`."""
-    s = str(value or "")
-    return s if _SAFE.match(s) else other
+def label(value: Any, allowed: Iterable[str]) -> str:
+    """Only labels from a finite set reach the registry."""
+    return value if isinstance(value, str) and value in allowed else "other"
+
+
+def model_label(value: Any) -> str:
+    """Map CLI aliases and versioned Claude models to a fixed set of families."""
+    if isinstance(value, str):
+        for family in MODEL_FAMILIES:
+            if value in (family, f"claude-{family}") or value.startswith(f"claude-{family}-"):
+                return family
+    return "other"
 
 
 class _Changes(Collector):
@@ -105,6 +129,11 @@ class FactoryMetrics:
             ["signal"],
             registry=r,
         )
+        self.log_export_failures = Counter(
+            "agent_factory_log_export_failures",
+            "Factory log records rejected by the OTLP logging bridge",
+            registry=r,
+        )
         for s in SIGNALS:  # present from the start, so an alert on an increase works from zero
             self.redaction_failures.labels(s)
 
@@ -113,22 +142,27 @@ class FactoryMetrics:
         self.changes.source = source
 
     def station(self, handler: str, outcome: str, seconds: float) -> None:
-        self.station_seconds.labels(label(handler), label(outcome)).observe(max(0.0, seconds))
+        from agent_factory.models import StationOutcome
+        from agent_factory.workflow import HANDLER_INFO
+
+        self.station_seconds.labels(
+            label(handler, HANDLER_INFO), label(outcome, (*StationOutcome, "cancelled"))
+        ).observe(max(0.0, seconds))
 
     def agent_call(self, summary: dict[str, Any]) -> None:
-        role, model = label(summary.get("role")), label(summary.get("model"))
+        role, model = label(summary.get("role"), AGENT_ROLES), model_label(summary.get("model"))
         self.agent_calls.labels(role, model, "ok" if summary.get("ok") else "failed").inc()
         self.agent_cost.labels(model).inc(max(0.0, float(summary.get("cost_usd") or 0.0)))
         for m, u in (summary.get("usage") or {}).items():
             for kind in ("input", "output", "cache_read", "cache_write"):
                 if (n := float((u or {}).get(kind) or 0.0)) > 0:
-                    self.agent_tokens.labels(label(m), kind).inc(n)
+                    self.agent_tokens.labels(model_label(m), kind).inc(n)
         spend = (summary.get("gateway") or {}).get("spend_usd")
         if isinstance(spend, int | float) and spend > 0:
             self.gateway_spend.inc(float(spend))
 
     def denied(self, role: str) -> None:
-        self.denials.labels(label(role)).inc()
+        self.denials.labels(label(role, AGENT_ROLES)).inc()
 
     def redaction_failed(self, signal: str) -> None:
         self.redaction_failures.labels(signal if signal in SIGNALS else "other").inc()

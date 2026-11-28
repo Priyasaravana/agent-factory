@@ -197,7 +197,9 @@ def test_nothing_planted_reaches_stdout_or_the_wire(monkeypatch, otlp: FakeOtlp)
         )
         client.get("/boom")
     logging.getLogger("app.http").info(
-        "password is %s", PASSWORD, extra={"fields": {"password": PASSWORD, "note": BEARER}}
+        "password is %s",
+        PASSWORD,
+        extra={"fields": {PASSWORD: "private key", "password": PASSWORD, "logger": BEARER}},
     )
     bridge.flush()
     bridge.close()
@@ -226,3 +228,25 @@ def test_tracing_exports_only_when_an_endpoint_is_configured(monkeypatch) -> Non
     assert setup_tracing(FastAPI(), "t") is False
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318")
     assert setup_tracing(FastAPI(), "t") is True
+
+
+def test_log_bridge_emit_failure_keeps_raw_record_off_stderr(otlp, monkeypatch, capsys):
+    bridge = OtlpLogBridge(OTLPLogExporter(endpoint=f"{otlp.url}/v1/logs"))
+    marker = "synthetic-private-export-marker"
+    before = observability.LOG_EXPORT_FAILURES._value.get()
+
+    def reject(**kwargs):
+        raise RuntimeError(marker)
+
+    try:
+        monkeypatch.setattr(bridge._logger, "emit", reject)
+        bridge.handle(
+            logging.LogRecord("app", logging.INFO, __file__, 1, "private %s", (marker,), None)
+        )
+        bridge.flush()
+        captured = capsys.readouterr()
+        assert marker not in captured.out + captured.err
+        assert not otlp.log_bodies()
+        assert observability.LOG_EXPORT_FAILURES._value.get() == before + 1
+    finally:
+        bridge.close()

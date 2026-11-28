@@ -110,7 +110,7 @@ def failed_line(record: logging.LogRecord) -> dict[str, Any]:
         "severity_text": text,
         "severity_number": number,
         "body": "telemetry_redaction_failed",
-        "resource": {"service.name": str(RESOURCE.get("service.name", "agent-factory"))[:200]},
+        "resource": {"service.name": "agent-factory"},
         "attributes": {},
     }
 
@@ -183,7 +183,7 @@ class OtlpBridge(logging.Handler):
                 attributes=out["attributes"],
             )
         except Exception:  # noqa: BLE001 - a broken exporter never breaks logging
-            self.handleError(record)
+            METRICS.log_export_failures.inc()
 
     def flush(self) -> None:
         self.provider.force_flush()
@@ -209,12 +209,10 @@ def bridge_enabled(env: Mapping[str, str] | None = None) -> bool:
 
 
 def configure(level: str = "INFO", stream: Any = None, bridge: logging.Handler | None = None) -> list[logging.Handler]:
-    """Route every logger in the process (uvicorn's included) to the contract outputs."""
+    """Install contract stdout before startup. The live OTLP bridge starts with the factory resource."""
     out = logging.StreamHandler(stream or sys.stdout)
     out.setFormatter(ContractFormatter())
     handlers: list[logging.Handler] = [out]
-    if bridge is None and bridge_enabled():
-        bridge = OtlpBridge()
     if bridge is not None:
         handlers.append(bridge)
     root = logging.getLogger()

@@ -24,8 +24,8 @@ import logging
 import os
 import random
 from collections.abc import Iterator, Mapping, Sequence
-from contextvars import ContextVar, Token
-from typing import Any
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any
 
 from opentelemetry import propagate, trace
 from opentelemetry.sdk.resources import Resource
@@ -37,6 +37,9 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from agent_factory.telemetry import redact
 from agent_factory.telemetry.metrics import METRICS
+
+if TYPE_CHECKING:
+    from agent_factory.state.base import StateStore
 
 log = logging.getLogger("agent_factory.telemetry")
 
@@ -164,12 +167,14 @@ def build_provider(resource: Mapping[str, Any], exporter: SpanExporter | None = 
 
 
 _provider: TracerProvider | None = None
+_persist_roots = True
 
 
-def install(provider: TracerProvider) -> None:
+def install(provider: TracerProvider, *, persist_roots: bool = True) -> None:
     """Make `provider` the factory's tracer provider (spans go nowhere until this runs)."""
-    global _provider
+    global _provider, _persist_roots
     _provider = provider
+    _persist_roots = persist_roots
     propagate.set_global_textmap(TraceContextTextMapPropagator())  # trace context only, never baggage
 
 
@@ -186,32 +191,50 @@ def tracer() -> trace.Tracer:
     return _provider.get_tracer(SCOPE, schema_url=SEMCONV_SCHEMA)
 
 
-@contextlib.contextmanager
-def change_span(factory_id: str, change: Any, name: str = "change") -> Iterator[trace.Span]:
-    """A root span in the change's own trace: one per run of the change (`change`), and one for each
-    engine-owned agent after it stops (`retro`, `suggest`)."""
-    token: Token[int | None] | None = _trace_for.set(trace_id_for(factory_id, change.id))
+def _change_root(
+    store: StateStore, factory_id: str, change_id: str, attributes: Mapping[str, Any]
+) -> trace.SpanContext:
+    trace_id = trace_id_for(factory_id, change_id)
+    key = f"telemetry.change-root.{change_id}"
+    if saved := store.get_meta(key):
+        span_id, flags = saved.split(":")
+        return trace.SpanContext(trace_id, int(span_id, 16), False, trace.TraceFlags(int(flags, 16)))
+
+    # End the root immediately so a pause or crash leaves a parent for subsequent attempts.
+    # Work duration and outcome are recorded on the child spans.
+    token = _trace_for.set(trace_id)
     try:
-        with tracer().start_as_current_span(
-            name,
-            context=trace.set_span_in_context(trace.INVALID_SPAN),  # a root, whatever is current
-            attributes={
-                "agent_factory.change.id": change.id,
-                "agent_factory.change.kind": str(change.kind),
-                "agent_factory.change.iteration": int(change.iteration),
-                "agent_factory.product.id": change.product_id,
-            },
-        ) as span:
-            if token is not None:
-                _trace_for.reset(token)
-            token = None
-            try:
-                yield span
-            finally:
-                span.set_attribute("agent_factory.outcome", str(change.status))
+        span = tracer().start_span(
+            "change", context=trace.set_span_in_context(trace.INVALID_SPAN), attributes=attributes
+        )
+        root = span.get_span_context()
+        span.end()
+        if root.is_valid and _persist_roots:
+            # A stdout-only run must leave the root available to emit if export is enabled later.
+            store.set_meta(key, f"{root.span_id:016x}:{int(root.trace_flags):02x}")
+        return root
     finally:
-        if token is not None:
-            _trace_for.reset(token)
+        _trace_for.reset(token)
+
+
+@contextlib.contextmanager
+def change_span(store: StateStore, factory_id: str, change: Any, name: str = "change attempt") -> Iterator[trace.Span]:
+    """Attach execution attempts and follow-up work to the same persisted root."""
+    attributes = {
+        "agent_factory.change.id": change.id,
+        "agent_factory.change.kind": str(change.kind),
+        "agent_factory.change.iteration": int(change.iteration),
+        "agent_factory.product.id": change.product_id,
+    }
+    root = _change_root(store, factory_id, change.id, attributes)
+    parent = trace.set_span_in_context(trace.NonRecordingSpan(root))
+    with tracer().start_as_current_span(name, context=parent, attributes=attributes) as span:
+        if name == "change attempt":
+            log.info("change execution started", extra={"attributes": {"agent_factory.change.id": change.id}})
+        try:
+            yield span
+        finally:
+            set_outcome(span, str(change.status))
 
 
 @contextlib.contextmanager

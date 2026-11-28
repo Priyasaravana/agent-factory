@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ADAPTERS, DEFAULTS, moduleConfig } from "@/modules/config";
 
 describe("module configuration", () => {
-  it("uses the defaults, with tracing only when a collector is configured", () => {
-    expect(moduleConfig({})).toEqual({ ...DEFAULTS, tracing: "off" });
+  it("uses the defaults, with tracing context even without a collector", () => {
+    expect(moduleConfig({})).toEqual({ ...DEFAULTS, tracing: "otel" });
     expect(moduleConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318" }).tracing).toBe(
       "otel",
     );

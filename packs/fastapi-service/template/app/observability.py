@@ -19,7 +19,6 @@ import logging
 import os
 import re
 import time
-import traceback
 import uuid
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
@@ -44,6 +43,10 @@ REDACTION_FAILURES = Counter(
     "Telemetry records dropped because redaction failed or met a value it could not vet",
     ["signal"],
 )
+LOG_EXPORT_FAILURES = Counter(
+    "telemetry_log_export_failures_total",
+    "Log records rejected by the OTLP logging bridge",
+)
 for _signal in ("logs", "traces"):
     REDACTION_FAILURES.labels(_signal)
 
@@ -59,12 +62,31 @@ SEVERITY = {
 }
 MAX_VALUE = 8192
 MASK = "***"
-# keys whose values are never kept, whatever they hold
-CREDENTIAL_KEY = re.compile(
-    r"(?i)(authorization|cookie|password|passwd|secret|token|api[_-]?key|credential)"
+LOG_ATTRIBUTES = frozenset(
+    {
+        "logger",
+        "request_id",
+        "http.request.method",
+        "http.route",
+        "http.response.status_code",
+        "duration_ms",
+        "exception.type",
+    }
 )
-URL_KEYS = {"url.full", "url.path", "url.query", "http.url", "http.target"}
-DROP_KEYS = {"url.query"}  # a query string is never exported
+SPAN_ATTRIBUTES = frozenset(
+    {
+        "http.method",
+        "http.request.method",
+        "http.route",
+        "http.scheme",
+        "url.scheme",
+        "http.status_code",
+        "http.response.status_code",
+        "asgi.event.type",
+        "error.type",
+    }
+)
+EVENT_ATTRIBUTES = frozenset({"exception.type", "exception.escaped"})
 TOKEN_PATTERNS = (
     re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"),
@@ -113,8 +135,6 @@ def redact_value(v: Any, key: str = "") -> Any:
     if isinstance(v, bool | int | float):
         return v
     if isinstance(v, str):
-        if key in URL_KEYS:
-            v = v.split("?", 1)[0].split("#", 1)[0]
         return redact_text(v)
     if isinstance(v, list | tuple):
         if len(v) > 64 or any(isinstance(x, list | tuple | dict) for x in v):
@@ -123,12 +143,10 @@ def redact_value(v: Any, key: str = "") -> Any:
     raise RedactionError(f"{key}: a {type(v).__name__} value is not vetted")
 
 
-def redact_attributes(attrs: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Credential-like keys and query strings dropped, every other value vetted."""
+def redact_attributes(attrs: Mapping[str, Any] | None, allowed: frozenset[str]) -> dict[str, Any]:
+    """Keep declared keys and vet their values before either output."""
     return {
-        k: redact_value(v, k)
-        for k, v in (attrs or {}).items()
-        if v is not None and k not in DROP_KEYS and not CREDENTIAL_KEY.search(k)
+        k: redact_value(v, k) for k, v in (attrs or {}).items() if k in allowed and v is not None
     }
 
 
@@ -137,10 +155,6 @@ def resource_attributes(env: Mapping[str, str] | None = None) -> dict[str, str]:
     out = {key: env[name] for key, name in RESOURCE_ENV.items() if env.get(name)}
     out.setdefault("service.name", "app")
     return {k: redact_text(v)[:200] for k, v in out.items()}
-
-
-def _safe_name(name: str | None) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "", name or "")[:200] or "app"
 
 
 def _timestamp(created: float) -> str:
@@ -163,10 +177,6 @@ def contract_record(record: logging.LogRecord) -> dict[str, Any] | None:
         attrs.update(getattr(record, "fields", {}) or {})
         if record.exc_info and record.exc_info[1] is not None:
             attrs["exception.type"] = type(record.exc_info[1]).__name__
-            attrs["exception.message"] = str(record.exc_info[1])[:2000]
-            attrs["exception.stacktrace"] = "".join(traceback.format_exception(*record.exc_info))[
-                -4000:
-            ]
         out: dict[str, Any] | None = {
             "timestamp": _timestamp(record.created),
             "severity_text": text,
@@ -179,7 +189,7 @@ def contract_record(record: logging.LogRecord) -> dict[str, Any] | None:
             out["span_id"] = f"{ctx.span_id:016x}"
             out["trace_flags"] = f"{int(ctx.trace_flags):02x}"
         out["resource"] = resource_attributes()
-        out["attributes"] = redact_attributes(attrs)
+        out["attributes"] = redact_attributes(attrs, LOG_ATTRIBUTES)
     except Exception:  # noqa: BLE001 - fail closed: never the raw value
         REDACTION_FAILURES.labels("logs").inc()
         out = None
@@ -199,8 +209,7 @@ class JsonFormatter(logging.Formatter):
                 "severity_text": text,
                 "severity_number": number,
                 "body": "telemetry_redaction_failed",
-                # no vetting needed: only the service name's safe characters
-                "resource": {"service.name": _safe_name(os.environ.get("OTEL_SERVICE_NAME"))},
+                "resource": {"service.name": "app"},
                 "attributes": {},
             }
         return json.dumps(out, separators=(",", ":"), default=str)
@@ -250,7 +259,7 @@ class OtlpLogBridge(logging.Handler):
                 attributes=out["attributes"],
             )
         except Exception:  # noqa: BLE001
-            self.handleError(record)
+            LOG_EXPORT_FAILURES.inc()
 
     def flush(self) -> None:
         self.provider.force_flush()
@@ -296,15 +305,19 @@ def configure_logging(level: str = "INFO", bridge: logging.Handler | None = None
 def _clean_span(span: ReadableSpan) -> ReadableSpan:
     status = span.status
     if status.description:
-        status = Status(status.status_code, redact_text(status.description))
+        status = Status(status.status_code)
     return ReadableSpan(
         name=redact_text(span.name),
         context=span.context,
         parent=span.parent,
         resource=Resource(resource_attributes(), span.resource.schema_url),
-        attributes=redact_attributes(span.attributes),
+        attributes=redact_attributes(span.attributes, SPAN_ATTRIBUTES),
         events=[
-            Event(redact_text(e.name), redact_attributes(e.attributes), timestamp=e.timestamp)
+            Event(
+                redact_text(e.name),
+                redact_attributes(e.attributes, EVENT_ATTRIBUTES),
+                timestamp=e.timestamp,
+            )
             for e in span.events
         ],
         links=(),

@@ -78,12 +78,12 @@ describe("the span pipeline (redaction boundary)", () => {
         "url.full": `http://app/items?token=${QUERY}`,
         "url.query": `token=${QUERY}`,
         "http.request.header.authorization": BEARER,
-        note: BEARER,
+        "private-span-key": BEARER,
       });
       span.recordException(new Error(`failed with ${EXC}`));
       span.end();
       const bad = tracer.startSpan("too big");
-      bad.setAttribute("note", "x".repeat(9000));
+      bad.setAttribute("http.route", "x".repeat(9000));
       bad.end();
       await processor.forceFlush();
       const raw = bodies.join("");
@@ -93,7 +93,14 @@ describe("the span pipeline (redaction boundary)", () => {
       expect((await metrics.scrape()).body).toMatch(
         /telemetry_redaction_failures_total\{signal="traces"\} [1-9]/,
       );
-      for (const planted of ["plantedbearer0123456789", QUERY, EXC, BAGGAGE, ENV_VALUE]) {
+      for (const planted of [
+        "plantedbearer0123456789",
+        "private-span-key",
+        QUERY,
+        EXC,
+        BAGGAGE,
+        ENV_VALUE,
+      ]) {
         expect(raw).not.toContain(planted);
       }
     } finally {

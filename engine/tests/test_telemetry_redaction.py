@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,9 +25,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from agent_factory import evidence, telemetry
 from agent_factory.agents.runner import AgentResult
-from agent_factory.models import ChangeStatus
+from agent_factory.engine import handoff
+from agent_factory.models import Change, ChangeStatus, EventKind
 from agent_factory.observe import AgentCall
 from agent_factory.secret_refs import REDACTOR
+from agent_factory.state.sqlite import SqliteStateStore
 from agent_factory.telemetry import logs, redact, traces
 from agent_factory.telemetry.metrics import METRICS
 
@@ -98,7 +101,8 @@ async def test_no_planted_value_reaches_the_wire_or_stdout(otlp, tmp_path):
             span.set_attribute("undeclared.key", "x")
             span.set_attribute("gen_ai.request.model", f"sonnet {VIRTUAL_KEY}")
             span.add_event("note", {"exception.message": BEARER, "undeclared": PROMPT})
-            await _agent_call(tmp_path)
+            with traces.station_span("build", "build", 1):
+                await _agent_call(tmp_path)
             try:
                 raise RuntimeError(f"failed with {EXC_SECRET} and {BEARER}")
             except RuntimeError as exc:
@@ -116,8 +120,12 @@ async def test_no_planted_value_reaches_the_wire_or_stdout(otlp, tmp_path):
     assert b"undeclared.key" not in raw and b"prompt" not in raw
     for res in fake.resources():
         assert set(res) <= redact.RESOURCE_KEYS and res["service.name"] == "agent-factory"
-    names = {s.name for s in fake.spans()}
-    assert {"change", "invoke_agent developer", "execute_tool Bash"} <= names
+    by_name = {s.name: s for s in fake.spans()}
+    chain = [by_name[n] for n in ("change", "station build", "invoke_agent developer", "execute_tool Bash")]
+    assert all(
+        child.parent_span_id == parent.span_id and child.trace_id == parent.trace_id
+        for parent, child in zip(chain, chain[1:], strict=False)
+    )
 
 
 async def test_a_redactor_failure_drops_the_record_and_counts_it(otlp, monkeypatch):
@@ -195,7 +203,11 @@ async def test_a_change_is_one_trace_and_its_evidence_names_it(make_factory):
     root = [s for s in spans if s.name == "change"]
     assert len(root) == 1 and root[0].parent is None
     stations = [s for s in spans if s.name.startswith("station ")]
-    assert stations and all(s.parent.span_id == root[0].context.span_id for s in stations)
+    assert stations and all(by_id[s.parent.span_id].name == "change attempt" for s in stations)
+    assert [s for s in spans if s.parent is None] == root
+    assert all(
+        s.parent.span_id == root[0].context.span_id for s in spans if s.name in {"change attempt", "retro", "suggest"}
+    )
     agents = [s for s in spans if s.name.startswith("invoke_agent ")]
     # station agents under their station; the engine's own (retro, next features) under their own root
     assert agents and all(by_id[a.parent.span_id].name.startswith(("station ", "retro", "suggest")) for a in agents)
@@ -206,10 +218,82 @@ async def test_a_change_is_one_trace_and_its_evidence_names_it(make_factory):
     folder = f.manager.ws.data_dir / "artifacts" / change.id
     manifest = json.loads((folder / "manifest.json").read_text())
     assert seal and manifest["telemetry"] == {"trace_id": traces.hex_trace_id(expected)}
-    assert evidence.verify(folder, seal["sha256"]).intact, "the added key keeps the seal valid"
+    verification = evidence.verify_seal(f.manager.ws.data_dir, change.id, seal)
+    assert verification.intact and verification.signed, "the trace id is covered by the signed seal"
 
 
 def test_the_factory_id_is_made_once(make_factory):
     f = make_factory()
     a = telemetry.factory_id(f.store)
     assert len(a) == 32 and int(a, 16) >= 0 and telemetry.factory_id(f.store) == a
+
+
+def test_resumed_trace_keeps_parent_after_provider_restart(tmp_path):
+    path = tmp_path / "trace-state.db"
+    now = datetime.now(UTC)
+    change = Change(
+        id="c1",
+        product_id="p1",
+        iteration=1,
+        status=ChangeStatus.awaiting_approval,
+        created_at=now,
+        updated_at=now,
+    )
+    # A stopped attempt releases its tracer provider. The next one reads the root from state.
+    spans = []
+    store = SqliteStateStore(path)
+    expected = telemetry.factory_id(store)
+    traces.install(traces.build_provider({"service.name": "agent-factory"}), persist_roots=False)
+    try:
+        with traces.change_span(store, expected, change) as span:
+            assert span.get_span_context().trace_id == traces.trace_id_for(expected, change.id)
+    finally:
+        traces.shutdown()
+
+    for role in ("change attempt", "change attempt", "retro"):
+        store = SqliteStateStore(path)
+        assert telemetry.factory_id(store) == expected
+        mem = InMemorySpanExporter()
+        provider = traces.build_provider({"service.name": "agent-factory"})
+        provider.add_span_processor(traces.RedactingProcessor(SimpleSpanProcessor(mem)))
+        traces.install(provider)
+        try:
+            with traces.change_span(store, expected, change, role) as span:
+                assert span.get_span_context().trace_id == traces.trace_id_for(expected, change.id)
+        finally:
+            spans.extend(mem.get_finished_spans())
+            traces.shutdown()
+    roots = [s for s in spans if s.parent is None]
+    assert len(roots) == 1
+    assert [s.name for s in spans if s.parent] == ["change attempt", "change attempt", "retro"]
+    assert all(s.parent.span_id == roots[0].context.span_id for s in spans if s.parent)
+
+
+async def test_invalid_station_artifact_counts_as_failure(make_factory, monkeypatch):
+    f = make_factory()
+    mem = InMemorySpanExporter()
+    provider = traces.build_provider({"service.name": "agent-factory"})
+    provider.add_span_processor(traces.RedactingProcessor(SimpleSpanProcessor(mem)))
+    traces.install(provider)
+    real = handoff.record_gives
+
+    async def reject_requirements(ctx, summary):
+        if ctx.station_id == "requirements":
+            return ["invalid test artifact"]
+        return await real(ctx, summary)
+
+    monkeypatch.setattr(handoff, "record_gives", reject_requirements)
+    failed = METRICS.station_seconds.labels("requirements", "failed")
+    before = next(s.value for s in failed.collect()[0].samples if s.name.endswith("_count"))
+    try:
+        change = f.manager.start_change(f.manager.create_product(PRODUCT))
+        await wait_run(f, change.id)
+        spans = mem.get_finished_spans()
+    finally:
+        traces.shutdown()
+    assert any(
+        e.kind == EventKind.station_finished and e.station == "requirements" and e.data["outcome"] == "failed"
+        for e in f.store.list_events(change.id)
+    )
+    assert any(s.name == "station requirements" and s.attributes["agent_factory.outcome"] == "failed" for s in spans)
+    assert next(s.value for s in failed.collect()[0].samples if s.name.endswith("_count")) == before + 1

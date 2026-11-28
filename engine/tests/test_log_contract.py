@@ -205,3 +205,64 @@ def test_the_redaction_boundary_runs_before_both_outputs():
     for out in (raw, stdout.getvalue().encode()):
         assert b"planted-resolved-secret-1" not in out and b"abcdefghijklmnopqrstu" not in out
         assert redact.MASK.encode() in out
+
+
+def test_sdk_emit_failure_never_writes_the_original_record(monkeypatch, capsys):
+    with FakeOtlp() as otlp:
+        _assert_safe_emit_failure(otlp, monkeypatch, capsys)
+
+
+def _assert_safe_emit_failure(otlp, monkeypatch, capsys):
+    bridge = logs.OtlpBridge(OTLPLogExporter(endpoint=f"{otlp.url}/v1/logs"))
+    marker = "synthetic-export-private-marker"
+    before = logs.METRICS.log_export_failures._value.get()
+
+    def reject(**kwargs):
+        raise RuntimeError(marker)
+
+    try:
+        monkeypatch.setattr(bridge._logger, "emit", reject)
+        record = logging.LogRecord("app", logging.INFO, __file__, 1, "private %s", (marker,), None)
+        bridge.handle(record)
+        bridge.flush()
+        captured = capsys.readouterr()
+        assert marker not in captured.out + captured.err
+        assert not otlp.log_records()
+        assert logs.METRICS.log_export_failures._value.get() == before + 1
+    finally:
+        bridge.close()
+
+
+async def test_lifespan_starts_the_bridge_with_the_persisted_factory_resource(make_factory, monkeypatch):
+    from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
+
+    from agent_factory import telemetry
+    from agent_factory.app_factory import create_app
+
+    factory = make_factory()
+    fid = telemetry.factory_id(factory.store)
+    with FakeOtlp() as receiver:
+        monkeypatch.setenv("AGENT_FACTORY_LOGS_INGEST", "otlp")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", receiver.url)
+        for _ in range(2):
+            app = create_app(factory)
+            with monkeypatch.context() as env:
+                root = logging.getLogger()
+                env.setattr(root, "handlers", list(root.handlers))
+                env.setattr(root, "level", logging.INFO)
+                async with app.router.lifespan_context(app):
+                    logging.getLogger("agent_factory.test_startup").info("factory identity check")
+                assert not any(isinstance(h, logs.OtlpBridge) for h in root.handlers)
+        payloads = [
+            item
+            for path, body in receiver.bodies
+            if path == "/v1/logs"
+            for item in ExportLogsServiceRequest.FromString(body).resource_logs
+        ]
+        assert len(payloads) >= 2
+        for item in payloads:
+            attrs = {attr.key: attr.value.string_value for attr in item.resource.attributes}
+            assert attrs["agent_factory.factory.id"] == fid
+            assert attrs["service.name"] == "agent-factory"
+            assert attrs["service.version"]
+        assert sum(r.body.string_value == "factory identity check" for r in receiver.log_records()) == 2

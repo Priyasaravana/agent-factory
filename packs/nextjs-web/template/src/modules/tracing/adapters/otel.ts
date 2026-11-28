@@ -22,9 +22,14 @@ export function otelTracing(register: typeof registerOTel = registerOTel): Traci
   return {
     enabled: true,
     start(serviceName) {
+      const exportEnabled =
+        process.env.OTEL_TRACES_EXPORTER?.toLowerCase() !== "none" &&
+        Boolean(
+          process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+        );
       register({
         serviceName,
-        spanProcessors: [redactingProcessor(new OTLPHttpProtoTraceExporter())],
+        spanProcessors: exportEnabled ? [redactingProcessor(new OTLPHttpProtoTraceExporter())] : [],
         propagators: [new W3CTraceContextPropagator()],
       });
     },

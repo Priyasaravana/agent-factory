@@ -186,41 +186,43 @@ def create_app(factory: Factory | None = None) -> FastAPI:
         holder["f"] = f
         # logs, metrics and traces on open standards (telemetry plan O1–O3): the factory id on every
         # signal, spans made (exported only with OTEL_*), the changes gauges reading the store
-        telemetry.start(f.store)
-        if f.sandbox is not None:
-            f.sandbox.start()  # image, network and egress proxy; the first build takes a few minutes
-        f.manager.host_watcher.start()  # host sleep is not agent time (hostclock.py)
-        f.manager.preflight.start()  # readiness checks now and every preflight.interval_minutes
-        f.manager.pr_watcher.start()  # follows changes' pull requests on team repos (J3)
-        await f.manager.pr_watcher.resume()  # a merged or closed PR's follow-up cut short by a restart
-        interrupted = f.manager.recover_on_startup()
-        # a change cut off while its unaccepted release served: production goes back first (ADR-0046)
-        await f.manager.settle_interrupted(interrupted)
-        # temporary validation environments left behind by a crash or a failed removal (ADR-0046)
-        await f.manager.sweep_validation()
-        # apps delivered before the egress policy existed get it now, not at their next deploy (ADR-0048)
-        secured, unsecured = await f.manager.secure_app_namespaces()
-        if secured:
-            log.info("egress policy applied to %d app namespace(s): %s", len(secured), ", ".join(secured))
-        if unsecured:
-            log.error(
-                "the egress policy could NOT be applied to: %s. Their pods may still reach the internet; "
-                "it is applied again at their next deploy and at the next start",
-                ", ".join(unsecured),
-            )
-        from agent_factory.evals import recover_on_startup as recover_evals
+        bridge = telemetry.start(f.store)
+        try:
+            if f.sandbox is not None:
+                f.sandbox.start()  # image, network and egress proxy; the first build takes a few minutes
+            f.manager.host_watcher.start()  # host sleep is not agent time (hostclock.py)
+            f.manager.preflight.start()  # readiness checks now and every preflight.interval_minutes
+            f.manager.pr_watcher.start()  # follows changes' pull requests on team repos (J3)
+            await f.manager.pr_watcher.resume()  # a merged or closed PR's follow-up cut short by a restart
+            interrupted = f.manager.recover_on_startup()
+            # a change cut off while its unaccepted release served: production goes back first (ADR-0046)
+            await f.manager.settle_interrupted(interrupted)
+            # temporary validation environments left behind by a crash or a failed removal (ADR-0046)
+            await f.manager.sweep_validation()
+            # apps delivered before the egress policy existed get it now, not at their next deploy (ADR-0048)
+            secured, unsecured = await f.manager.secure_app_namespaces()
+            if secured:
+                log.info("egress policy applied to %d app namespace(s): %s", len(secured), ", ".join(secured))
+            if unsecured:
+                log.error(
+                    "the egress policy could NOT be applied to: %s. Their pods may still reach the internet; "
+                    "it is applied again at their next deploy and at the next start",
+                    ", ".join(unsecured),
+                )
+            from agent_factory.evals import recover_on_startup as recover_evals
 
-        await recover_evals(f.manager)  # evaluations cut short by a restart are cancelled (ADR-0025)
-        if interrupted:
-            app.state.interrupted = interrupted
-        f.manager.operations.start()  # watches, backs up and keeps up delivered products (J4)
-        yield
-        await f.manager.operations.stop()
-        await f.manager.pr_watcher.stop()
-        await f.manager.preflight.stop()
-        await f.manager.host_watcher.stop()
-        await f.manager.shutdown()
-        telemetry.stop()
+            await recover_evals(f.manager)  # evaluations cut short by a restart are cancelled (ADR-0025)
+            if interrupted:
+                app.state.interrupted = interrupted
+            f.manager.operations.start()  # watches, backs up and keeps up delivered products (J4)
+            yield
+            await f.manager.operations.stop()
+            await f.manager.pr_watcher.stop()
+            await f.manager.preflight.stop()
+            await f.manager.host_watcher.stop()
+            await f.manager.shutdown()
+        finally:
+            telemetry.stop(bridge)
 
     app = FastAPI(
         title="Agent Software Factory API",

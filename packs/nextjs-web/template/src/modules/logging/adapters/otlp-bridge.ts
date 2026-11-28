@@ -10,7 +10,7 @@ import {
   type LogRecordExporter,
 } from "@opentelemetry/sdk-logs";
 
-import { resourceAttributes } from "@/lib/redact";
+import { DROPPED_BODY, resourceAttributes } from "@/lib/redact";
 
 type Env = Record<string, string | undefined>;
 export const INGEST_MODES = ["cluster-agent", "otlp"] as const;
@@ -45,6 +45,10 @@ export function otlpBridge(exporter: LogRecordExporter = new OTLPLogExporter()):
     write(chunk, _enc, done) {
       try {
         const line = JSON.parse(String(chunk)) as Record<string, unknown>;
+        if (line.body === DROPPED_BODY) {
+          done();
+          return;
+        }
         let ctx = context.active();
         if (typeof line.trace_id === "string" && typeof line.span_id === "string") {
           ctx = trace.setSpanContext(ctx, {

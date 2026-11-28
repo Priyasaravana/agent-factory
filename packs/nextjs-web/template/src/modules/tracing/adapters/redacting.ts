@@ -9,7 +9,13 @@ import type {
   TimedEvent,
 } from "@opentelemetry/sdk-trace-base";
 
-import { redactAttributes, redactText, resourceAttributes } from "@/lib/redact";
+import {
+  EVENT_ATTRIBUTES,
+  SPAN_ATTRIBUTES,
+  redactAttributes,
+  redactText,
+  resourceAttributes,
+} from "@/lib/redact";
 
 /** A copy of a finished span with only vetted content (throws RedactionError). The resource is
  * rebuilt from the attributes the factory sets, never from OTEL_RESOURCE_ATTRIBUTES or headers. */
@@ -17,12 +23,10 @@ export function cleanSpan(span: ReadableSpan): ReadableSpan {
   const events: TimedEvent[] = span.events.map((e) => ({
     name: redactText(e.name),
     time: e.time,
-    attributes: redactAttributes(e.attributes) as Attributes,
+    attributes: redactAttributes(e.attributes, EVENT_ATTRIBUTES) as Attributes,
   }));
-  const status = span.status.message
-    ? { ...span.status, message: redactText(span.status.message) }
-    : span.status;
-  const attributes = redactAttributes(span.attributes) as Attributes;
+  const status = span.status.message ? { code: span.status.code } : span.status;
+  const attributes = redactAttributes(span.attributes, SPAN_ATTRIBUTES) as Attributes;
   const resource = resourceFromAttributes(resourceAttributes());
   return {
     name: redactText(span.name),

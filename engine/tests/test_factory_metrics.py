@@ -16,7 +16,7 @@ from test_api import _client
 
 from agent_factory.models import ChangeStatus
 from agent_factory.telemetry import METRICS
-from agent_factory.telemetry.metrics import FactoryMetrics, label
+from agent_factory.telemetry.metrics import FactoryMetrics, label, model_label
 
 MEMBER = {"X-Auth-User": "mia", "X-Auth-Role": "member"}
 
@@ -30,9 +30,23 @@ def _promtool() -> str | None:
 
 
 def test_labels_are_bounded():
-    assert label("implement") == "implement"
-    assert label("claude-sonnet-4-5") == "claude-sonnet-4-5"
-    assert label("rm -rf /; echo") == "other" and label("x" * 65) == "other" and label(None) == "other"
+    assert label("implement", {"implement"}) == "implement"
+    assert model_label("claude-sonnet-4-5") == "sonnet"
+    assert label("arbitrary", {"implement"}) == model_label(None) == "other"
+    metrics = FactoryMetrics()
+    for i in range(1000):
+        name = f"unlisted-name-{i}"
+        metrics.agent_call({"role": name, "model": name, "usage": {name: {"input": 1}}, "ok": True})
+        metrics.denied(name)
+    samples = [sample for family in metrics.registry.collect() for sample in family.samples]
+    for metric in (
+        "agent_factory_agent_calls_total",
+        "agent_factory_agent_tokens_total",
+        "agent_factory_guardrail_denials_total",
+    ):
+        series = [sample for sample in samples if sample.name == metric]
+        assert len(series) == 1 and series[0].value == 1000
+    assert b"unlisted-name" not in metrics.exposition()
 
 
 def test_the_exposition_has_every_family_from_the_start():

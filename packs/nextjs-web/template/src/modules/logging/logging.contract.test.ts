@@ -11,11 +11,11 @@ import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
 import Ajv2020 from "ajv/dist/2020";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { setSecrets } from "@/lib/redact";
+import { DROPPED_BODY, setSecrets } from "@/lib/redact";
 import { createLogger } from "@/modules/logging";
 
 import { bridgeEnabled, ingestMode, otlpBridge } from "./adapters/otlp-bridge";
-import { DROPPED_BODY, pinoLogger } from "./adapters/pino";
+import { pinoLogger } from "./adapters/pino";
 import { silentLogger } from "./adapters/silent";
 import type { Logger } from "./port";
 
@@ -85,10 +85,7 @@ describe("pino adapter", () => {
       attributes: { route: "/x" },
     });
     expect(entries[1]).toMatchObject({ body: "", severity_text: "WARN", severity_number: 13 });
-    expect(entries[2]?.attributes).toMatchObject({
-      "exception.type": "Error",
-      "exception.message": "boom",
-    });
+    expect(entries[2]?.attributes).toEqual({ "exception.type": "Error" });
   });
 
   it("puts the active span's trace id on a line written inside it", () => {
@@ -110,7 +107,14 @@ describe("pino adapter", () => {
     setSecrets([PASSWORD]);
     const lines: string[] = [];
     pinoLogger(sink(lines), undefined).info(
-      { password: PASSWORD, authorization: BEARER, "url.path": "/x?token=abc", note: BEARER },
+      {
+        [PASSWORD]: "arbitrary key",
+        user: "private-user-id",
+        password: PASSWORD,
+        authorization: BEARER,
+        "url.path": "/x?token=abc",
+        check: BEARER,
+      },
       `signed in with ${PASSWORD}`,
     );
     setSecrets([]);
@@ -118,17 +122,37 @@ describe("pino adapter", () => {
     expect(out).not.toContain(PASSWORD);
     expect(out).not.toContain("plantedbearer0123456789");
     expect(out).not.toContain("token=abc");
+    expect(out).not.toContain("private-user-id");
     const [entry] = parse(lines);
-    expect(entry?.attributes).toEqual({ "url.path": "/x", note: "***" });
+    expect(entry?.attributes).toEqual({ check: "***" });
   });
 
   it("drops a record it can't vet and writes only the failure line", () => {
     const lines: string[] = [];
-    pinoLogger(sink(lines), undefined).info({ nested: { secret: PASSWORD } }, `has ${PASSWORD}`);
+    pinoLogger(sink(lines), undefined).info({ check: { secret: PASSWORD } }, `has ${PASSWORD}`);
     const [entry] = parse(lines);
     expect(entry).toMatchObject({ body: DROPPED_BODY, attributes: {} });
     expect(lines.join("")).not.toContain(PASSWORD);
     expect(validate(entry)).toBe(true);
+  });
+
+  it("writes a literal fallback when the resource cannot be vetted", () => {
+    const lines: string[] = [];
+    const service = process.env.OTEL_SERVICE_NAME;
+    const marker = "p".repeat(8200);
+    process.env.OTEL_SERVICE_NAME = marker;
+    try {
+      pinoLogger(sink(lines)).info({ check: "database" }, "should not retain payload");
+    } finally {
+      if (service === undefined) delete process.env.OTEL_SERVICE_NAME;
+      else process.env.OTEL_SERVICE_NAME = service;
+    }
+    expect(parse(lines)[0]).toMatchObject({
+      resource: { "service.name": "app" },
+      body: DROPPED_BODY,
+      attributes: {},
+    });
+    expect(lines.join("")).not.toContain("should not retain payload");
   });
 
   it("is the default; silent on request", () => {
@@ -176,6 +200,7 @@ describe("one ingestion path", () => {
       const log = pinoLogger(sink(stdout), bridge);
       const traceId = tracer.startActiveSpan("request", (span) => {
         for (let i = 0; i < 3; i++) log.info({ i }, `line ${i}`);
+        log.info({ check: { secret: PASSWORD } }, "dropped");
         span.end();
         return span.spanContext().traceId;
       });
@@ -190,7 +215,7 @@ describe("one ingestion path", () => {
       });
       expect(records.map((r) => r.body.stringValue).sort()).toEqual(["line 0", "line 1", "line 2"]);
       expect(bodies.join("")).toContain(traceId);
-      expect(stdout).toHaveLength(3);
+      expect(stdout).toHaveLength(4);
     });
 
     it("with the cluster agent, nothing reaches the receiver and stdout keeps trace ids", async () => {

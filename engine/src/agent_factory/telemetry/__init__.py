@@ -12,6 +12,7 @@ state store's meta; never chosen by a person, a chart or an app (§3a).
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any
@@ -47,19 +48,28 @@ def resource(fid: str) -> dict[str, str]:
     return out
 
 
-def start(store: Any) -> str:
+def start(store: Any) -> logs.OtlpBridge | None:
     """At engine start: the factory id on every log line, spans made (exported if configured), and the
-    changes gauges reading the store. Returns the factory id."""
+    changes gauges reading the store. Returns the lifespan-owned log bridge."""
     fid = factory_id(store)
     logs.RESOURCE.clear()
     logs.RESOURCE.update(resource(fid))
-    traces.install(traces.build_provider(logs.RESOURCE))
+    traces.install(traces.build_provider(logs.RESOURCE), persist_roots=traces.export_enabled())
     from agent_factory.models import TERMINAL, ChangeStatus
 
     live = {s for s in ChangeStatus if s not in TERMINAL}
     METRICS.watch_changes(lambda: (str(c.status) for c in store.changes_with_status(live)))
-    return fid
+    if not logs.bridge_enabled():
+        return None
+    bridge = logs.OtlpBridge(resource=logs.RESOURCE)
+    logging.getLogger().addHandler(bridge)
+    return bridge
 
 
-def stop() -> None:
-    traces.shutdown()
+def stop(bridge: logs.OtlpBridge | None) -> None:
+    try:
+        traces.shutdown()
+    finally:
+        if bridge is not None:
+            logging.getLogger().removeHandler(bridge)
+            bridge.close()
