@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------ tokens --
-   One set of semantic colours drives everything (shadcn-style). Dark is the
-   default look; light is available from the theme switcher. */
+   One set of semantic colours drives everything (shadcn-style). A new install follows the
+   system light or dark setting (ui-redesign.md); the user menu can pin either. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {

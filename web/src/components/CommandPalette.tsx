@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { api, unwrap } from "@/api/client";
 import { useIsAdmin, useSignOut, useAuth } from "@/auth";
 import { useTheme } from "@/theme";
+import { LABEL } from "./StatusPill";
 
 export function useCommandPalette() {
   const [open, setOpen] = useState(false);
@@ -45,7 +46,7 @@ export default function CommandPalette({ open, setOpen }: { open: boolean; setOp
   const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
   const products = useQuery({ queryKey: ["products"], queryFn: () => unwrap(api.GET("/api/products")), enabled: open });
-  const workflows = useQuery({ queryKey: ["workflows"], queryFn: () => unwrap(api.GET("/api/workflows")), enabled: open });
+  const workflows = useQuery({ queryKey: ["workflows"], queryFn: () => unwrap(api.GET("/api/workflows")), enabled: open && isAdmin });
   const go = (to: string) => {
     setOpen(false);
     nav(to);
@@ -63,31 +64,31 @@ export default function CommandPalette({ open, setOpen }: { open: boolean; setOp
           <Command label="Command palette" className="flex flex-col">
             <Command.Input
               autoFocus
-              placeholder="Search pages, products, workflows, actions…"
+              placeholder="Search pages, products and actions…"
               className="h-12 rounded-none border-0 border-b bg-transparent px-4 text-sm shadow-none focus:ring-0"
             />
             <Command.List className="max-h-[60vh] overflow-auto p-1.5">
               <Command.Empty className="px-3 py-6 text-center text-sm text-muted-foreground">No results.</Command.Empty>
               <Command.Group heading="Go to" className={group}>
-                <Item icon={<Plus />} onSelect={() => go("/?new=1")} hint="product">New product</Item>
-                <Item icon={<LayoutDashboard />} onSelect={() => go("/")}>Products</Item>
-                <Item icon={<Gauge />} onSelect={() => go("/outcomes")}>Outcomes</Item>
-                <Item icon={<Workflow />} onSelect={() => go("/workflows")}>Workflows</Item>
-                <Item icon={<Sparkles />} onSelect={() => go("/skills")}>Skills</Item>
-                <Item icon={<Plug />} onSelect={() => go("/integrations")}>Integrations</Item>
-                {auth.kind === "signed-in" && <Item icon={<KeyRound />} onSelect={() => go("/account")}>Account & API tokens</Item>}
-                {auth.kind === "signed-in" && isAdmin && <Item icon={<Shield />} onSelect={() => go("/admin")}>Admin</Item>}
+                <Item icon={<Plus />} onSelect={() => go("/new")} hint="product">New product</Item>
+                <Item icon={<LayoutDashboard />} onSelect={() => go("/")}>Home</Item>
+                <Item icon={<Gauge />} onSelect={() => go("/outcomes")}>Insights</Item>
+                {isAdmin && <Item icon={<Workflow />} onSelect={() => go("/workflows")}>Workflows</Item>}
+                {isAdmin && <Item icon={<Sparkles />} onSelect={() => go("/skills")}>Skills</Item>}
+                {isAdmin && <Item icon={<Plug />} onSelect={() => go("/integrations")}>Integrations</Item>}
+                {auth.kind === "signed-in" && <Item icon={<KeyRound />} onSelect={() => go("/account")}>Account</Item>}
+                {auth.kind === "signed-in" && isAdmin && <Item icon={<Shield />} onSelect={() => go("/admin")}>People</Item>}
               </Command.Group>
               {(products.data?.length ?? 0) > 0 && (
                 <Command.Group heading="Products" className={group}>
                   {products.data!.slice(0, 8).map((o) => (
-                    <Item key={o.id} icon={<FileBox />} onSelect={() => go(`/products/${o.id}`)} hint={o.latest_status ?? ""}>
+                    <Item key={o.id} icon={<FileBox />} onSelect={() => go(`/products/${o.id}`)} hint={o.latest_status ? (LABEL[o.latest_status] ?? "") : ""}>
                       {o.title}
                     </Item>
                   ))}
                 </Command.Group>
               )}
-              {(workflows.data?.length ?? 0) > 0 && (
+              {isAdmin && (workflows.data?.length ?? 0) > 0 && (
                 <Command.Group heading="Workflows" className={group}>
                   {workflows.data!.map((w) => (
                     <Item key={w.workflow_id} icon={<Boxes />} onSelect={() => go(`/workflows/${w.workflow_id}`)} hint={`v${w.active_version}`}>

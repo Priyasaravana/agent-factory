@@ -6,6 +6,7 @@ import { api, unwrap } from "../api/client";
 import type { components } from "../api/schema";
 import { cn } from "../lib/utils";
 import Problems from "./Problems";
+import { useAdvanced } from "../simple";
 import { Button } from "./ui/button";
 
 type Change = components["schemas"]["Change"];
@@ -36,6 +37,7 @@ export default function ChangeVerdict({
   productId: string;
   canChange: boolean;
 }) {
+  const { advanced } = useAdvanced();
   const qc = useQueryClient();
   const [mode, setMode] = useState<"accept" | "close" | null>(null);
   const [text, setText] = useState("");
@@ -95,7 +97,7 @@ export default function ChangeVerdict({
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3 text-sm" data-testid="change-verdict">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 basis-60">
           {delivered ? (
             <>
               <strong>Is iteration {change.iteration} what was asked for?</strong>{" "}
@@ -111,7 +113,8 @@ export default function ChangeVerdict({
         {mode === null && (
           <span className="flex flex-wrap gap-2">
             {delivered && (
-              <Button size="sm" onClick={() => setMode("accept")}>
+              // one primary action per page (UI-20): in Simple the engine's "What's next" leads, so this is secondary
+              <Button size="sm" variant={advanced ? "default" : "outline"} onClick={() => setMode("accept")}>
                 <ThumbsUp /> Accept
               </Button>
             )}

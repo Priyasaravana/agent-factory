@@ -21,6 +21,7 @@ import { cn } from "../lib/utils";
 import Problems from "./Problems";
 import ProvidedArtifacts from "./ProvidedArtifacts";
 import { Button } from "./ui/button";
+import { useAdvanced } from "../simple";
 import { Panel } from "./ui/panel";
 
 type Item = components["schemas"]["WorkItem"];
@@ -53,7 +54,7 @@ const GROUPS: { key: Group; title: string; icon: ReactNode; hint: string; empty:
     key: "quality",
     title: "Quality",
     icon: <Wrench className="size-4 text-muted-foreground" aria-hidden />,
-    hint: "work the quality pillars deferred",
+    hint: "quality work deferred at design",
     empty: "Nothing deferred: the quality pillars have no open work.",
   },
   {
@@ -155,6 +156,7 @@ export default function NextIteration({
     refetchInterval: 8_000,
   });
   const [text, setText] = useState("");
+  const { advanced } = useAdvanced();
   const [more, setMore] = useState<Set<Group>>(new Set());
   const [provided, setProvided] = useState<Record<string, Record<string, unknown>> | null>({});
 
@@ -445,7 +447,7 @@ export default function NextIteration({
               <span className="text-muted-foreground">Tick something above or describe a change.</span>
             )}
           </p>
-          {view.runs_on && (
+          {advanced && view.runs_on && (
             <p className="m-0 text-sm text-muted-foreground" data-testid="next-runs-on">
               Runs on the{" "}
               <a href={`/workflows/${view.runs_on.workflow_id}`} className="font-medium text-foreground">

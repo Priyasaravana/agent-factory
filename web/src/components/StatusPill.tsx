@@ -15,7 +15,14 @@ const TONE: Record<string, string> = {
   failed: "bad",
 };
 
+/** Every status in plain words: a raw status key is never shown (ui-redesign.md, rule 2). */
 export const LABEL: Record<string, string> = {
+  queued: "starting soon",
+  running: "being built",
+  held: "stopped: needs a decision",
+  interrupted: "paused",
+  cancelled: "cancelled",
+  failed: "stopped: failed",
   needs_input: "needs your answers",
   paused_limits: "paused (usage limit)",
   awaiting_feedback: "delivered · awaiting feedback",
@@ -41,7 +48,7 @@ export default function StatusPill({ status }: { status: string }) {
   return (
     <span className={`pill ${TONE[status] ?? "muted"} [&_svg]:size-3`}>
       {ICON[status]}
-      {LABEL[status] ?? status}
+      {LABEL[status] ?? status.replace(/_/g, " ")}
     </span>
   );
 }

@@ -33,11 +33,26 @@ const STEP_ICON = {
 /** The retire button and its dialog (roadmap J5): the reason, the product's name typed again, and
  * what will happen, in order. A retirement that stopped half-way is continued from the same dialog;
  * if the data can't be reached any more, it can go on without the final export. */
-export function RetireButton({ product, disabled }: { product: Product; disabled?: boolean }) {
+export function RetireButton({
+  product,
+  disabled,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  product: Product;
+  disabled?: boolean;
+  // controlled from the product page's More menu (UI-22); the button itself is then not shown
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+}) {
   const qc = useQueryClient();
   const r = product.retirement;
   const continuing = !!r && !r.finished_at;
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (o: boolean) => (onOpenChange ? onOpenChange(o) : setOwnOpen(o));
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
   const [withoutExport, setWithoutExport] = useState(false);
@@ -59,6 +74,7 @@ export function RetireButton({ product, disabled }: { product: Product; disabled
         ["outcomes"],
         ["history", product.id],
         ["decommission", product.id],
+        ["overview", product.id],
       ])
         qc.invalidateQueries({ queryKey: k });
       if (p.retirement?.finished_at) {
@@ -75,6 +91,7 @@ export function RetireButton({ product, disabled }: { product: Product; disabled
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
+      {!hideTrigger && (
       <Dialog.Trigger asChild>
         <Button
           variant={continuing ? "destructive" : "outline"}
@@ -86,6 +103,7 @@ export function RetireButton({ product, disabled }: { product: Product; disabled
           <PowerOff /> {continuing ? "Continue retiring" : "Retire"}
         </Button>
       </Dialog.Trigger>
+      )}
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 grid max-h-[90vh] w-[min(94vw,32rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-auto rounded-xl border bg-card p-5 shadow-2xl">

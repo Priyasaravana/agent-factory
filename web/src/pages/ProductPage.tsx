@@ -8,17 +8,21 @@ import {
   GitBranch,
   Globe,
   Layers,
+  Link2,
+  MoreHorizontal,
+  PowerOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ACTIVE, KIND_LABEL, api, unwrap } from "../api/client";
 import Problems from "../components/Problems";
 import ChangePanel from "../components/ChangePanel";
 import WorkLedger from "../components/WorkLedger";
-import NeedsYou, { useAttention } from "../components/NeedsYou";
+import { useAttention } from "../components/NeedsYou";
+import { HealthCard, Timeline, WhatsNext, useOverview } from "../components/ProductOverview";
 import NextIteration from "../components/NextIteration";
-import { Panel } from "../components/ui/panel";
+import { Panel, openPanel } from "../components/ui/panel";
 import SpendCard from "../components/SpendCard";
 import { useAuth } from "../auth";
 import ReadyFor from "../components/ReadyFor";
@@ -28,34 +32,17 @@ import { ProductHistory, RetireButton, Retired } from "../components/Retire";
 import { ProductSource } from "../components/RepoSources";
 import { Button } from "../components/ui/button";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
-import StatusPill from "../components/StatusPill";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { useAdvanced } from "../simple";
 import { ago } from "../lib/time";
 import { cn } from "../lib/utils";
 
 export default function ProductPage() {
   const { productId = "" } = useParams();
-  // Overview or Advanced (2026-11-06, Saravana): the overview keeps what a person acts on; the
-  // advanced view adds every detail. In the URL (shareable) and remembered per browser.
-  const [params, setParams] = useSearchParams();
-  const remembered = (() => {
-    try {
-      return localStorage.getItem("product-view");
-    } catch {
-      return null;
-    }
-  })();
-  const advanced = (params.get("view") ?? remembered) === "advanced";
-  const setView = (view: "overview" | "advanced") => {
-    try {
-      localStorage.setItem("product-view", view);
-    } catch {
-      /* a private window: the URL still carries it */
-    }
-    const next = new URLSearchParams(params);
-    if (view === "advanced") next.set("view", "advanced");
-    else next.delete("view");
-    setParams(next, { replace: true });
-  };
+  // Simple or Advanced is one per-person switch now (ui-redesign.md, rule 4), in the user menu
+  const { advanced, setAdvanced } = useAdvanced();
   const detail = useQuery({
     queryKey: ["product", productId],
     queryFn: () =>
@@ -71,6 +58,8 @@ export default function ProductPage() {
   const [nextPicks, setNextPicks] = useState<Set<string>>(new Set());
   const attention = useAttention(productId, true);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [retireOpen, setRetireOpen] = useState(false);
+  const overview = useOverview(productId);
   const qc = useQueryClient();
   const auth = useAuth();
   const archive = useMutation({
@@ -84,6 +73,7 @@ export default function ProductPage() {
       setConfirmArchive(false);
       qc.invalidateQueries({ queryKey: ["product", productId] });
       qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["overview", productId] });
       toast.success("Product archived", {
         description: `${o.title}: app removed, port freed`,
       });
@@ -115,74 +105,96 @@ export default function ProductPage() {
         to="/"
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground"
       >
-        <ArrowLeft className="size-4" /> Products
+        <ArrowLeft className="size-4" /> Home
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">
-            {product.title}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {product.slug} · created {ago(product.created_at)}
-            {product.created_by ? ` by ${product.created_by}` : ""}
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">{product.title}</h1>
+          <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            {overview.data && (
+              <span className={cn("pill", overview.data.status.tone)} data-testid="product-status">
+                {overview.data.status.text}
+              </span>
+            )}
+            <span>
+              created {ago(product.created_at)}
+              {product.created_by ? ` by ${product.created_by}` : ""}
+              {product.owner ? ` · owned by ${product.owner}` : ""}
+            </span>
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {retirement?.finished_at ? (
-            <span className="pill muted">retired</span>
-          ) : retiring ? (
-            <span className="pill bad">retiring</span>
-          ) : product.archived_at ? (
-            <span className="pill muted">archived</span>
-          ) : (
-            product.latest_status && (
-              <StatusPill status={product.latest_status} />
-            )
-          )}
-          {canSteer && retireInstead && !retirement?.finished_at && (
-            <RetireButton
-              product={product}
-              disabled={product.latest_status ? ACTIVE.has(product.latest_status) : false}
-            />
-          )}
-          {!product.archived_at && !retireInstead && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirmArchive(true)}
-              disabled={
-                product.latest_status
-                  ? ACTIVE.has(product.latest_status)
-                  : false
-              }
-              title="Remove the app from the cluster and free its port"
-            >
-              <Archive /> Archive
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" aria-label="More actions" data-testid="more-menu">
+              <MoreHorizontal /> More
             </Button>
-          )}
-        </div>
-      </div>
-      <div className="flex w-fit gap-1 rounded-lg border bg-card p-1" role="tablist" aria-label="How much to show">
-        {(["overview", "advanced"] as const).map((v) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={advanced === (v === "advanced")}
-            className={cn("tab", advanced === (v === "advanced") && "active")}
-            onClick={() => setView(v)}
-            data-testid={`view-${v}`}
-          >
-            {v === "overview" ? "Overview" : "Advanced"}
-          </button>
-        ))}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            {product.app_url && !product.archived_at && (
+              <DropdownMenuItem asChild>
+                <a href={product.app_url} target="_blank" rel="noreferrer" className="text-foreground no-underline hover:no-underline">
+                  <ArrowUpRight /> Open the app
+                </a>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={() => {
+                void navigator.clipboard?.writeText(window.location.href).then(
+                  () => toast.success("Link copied"),
+                  () => toast.error("Couldn't copy the link"),
+                );
+              }}
+            >
+              <Link2 /> Copy link to this page
+            </DropdownMenuItem>
+            {canSteer && retireInstead && !retirement?.finished_at && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => setRetireOpen(true)}
+                  disabled={!retiring && !!product.latest_status && ACTIVE.has(product.latest_status)}
+                  className="text-bad"
+                  data-testid="retire"
+                >
+                  <PowerOff /> {retiring ? "Continue retiring" : "Retire…"}
+                </DropdownMenuItem>
+              </>
+            )}
+            {!product.archived_at && !retireInstead && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => setConfirmArchive(true)}
+                  disabled={product.latest_status ? ACTIVE.has(product.latest_status) : false}
+                  className="text-bad"
+                >
+                  <Archive /> Archive…
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {canSteer && retireInstead && !retirement?.finished_at && (
+          <RetireButton product={product} open={retireOpen} onOpenChange={setRetireOpen} hideTrigger />
+        )}
       </div>
       {retirement && <Retired product={product} />}
-      {(!product.archived_at || retiring) && (
-        <NeedsYou
-          productId={product.id}
-          selectedChange={changeId}
-          onSelectChange={setSelected}
-        />
+      {overview.error && <p className="error m-0">{overview.error.message}</p>}
+      {overview.data && (!product.archived_at || retiring) && (
+        <WhatsNext overview={overview.data} selectedChange={changeId} onSelectChange={setSelected} />
+      )}
+      {overview.data && (
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <HealthCard overview={overview.data} appUrl={product.archived_at ? null : product.app_url} />
+          <Timeline
+            overview={overview.data}
+            onOpenEvidence={(id) => {
+              setSelected(id);
+              setAdvanced(true);
+              window.setTimeout(() => openPanel("evidence"), 500);
+            }}
+          />
+        </div>
       )}
       {!product.archived_at && product.target !== "repo" && (
         <NextIteration
@@ -349,7 +361,7 @@ export default function ProductPage() {
         <ReadyFor productId={product.id} latestStatus={product.latest_status} />
       )}
 
-      {product.target !== "repo" && !product.archived_at && (
+      {advanced && product.target !== "repo" && !product.archived_at && (
         <ReleaseStrategy
           productId={product.id}
           canChange={!product.archived_at && canSteer}
