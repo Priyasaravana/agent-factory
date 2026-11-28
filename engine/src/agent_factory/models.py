@@ -1540,6 +1540,14 @@ class ProductDetail(BaseModel):
     spend: ProductSpend = Field(default_factory=ProductSpend)
 
 
+class FactoryStatus(BaseModel):
+    """The shell's one health dot (UI-01): ready, or how many things to check, in plain words."""
+
+    state: Literal["ready", "check", "blocked"]
+    text: str
+    problems: list[str] = Field(default_factory=list)
+
+
 class HealthView(BaseModel):
     status: str
     mode: str
@@ -1551,6 +1559,10 @@ class HealthView(BaseModel):
     sandbox_detail: list[str] = Field(default_factory=list)
     # worst state of the latest readiness checks (ADR-0015): ready | degraded | failed | unknown
     preflight: str = "unknown"
+    # whether people sign in (AUTH_MODE=gateway); off: the single-user local mode, no /auth to ask (UI-04)
+    sign_in: bool = False
+    # the shell's health dot, in plain words (UI-01): decided here, never in the page
+    summary: FactoryStatus | None = None
 
 
 class StackCard(BaseModel):
@@ -1977,6 +1989,79 @@ class DecommissionView(BaseModel):
     missing: list[str] = Field(default_factory=list)
     added: list[str] = Field(default_factory=list)
     manifest_sha256: str | None = None
+
+
+TimelineKind = Literal[
+    "released", "rolled_back", "switched_back", "rollback_failed",
+    "incident_opened", "incident_step", "restored", "resolved", "recovered",
+]  # fmt: skip
+Tone = Literal["ok", "info", "warn", "bad", "muted"]
+
+
+class TimelineEntry(BaseModel):
+    """One entry on a product's release and incident timeline (`timeline.of_product`, pure): a version
+    going live, a rollback, or an incident milestone. `title` and `detail` are plain words for anyone;
+    `technical` carries the engineering detail the Advanced view adds."""
+
+    at: datetime
+    kind: TimelineKind
+    tone: Tone = "info"
+    title: str
+    detail: str = ""
+    technical: str = ""
+    by: str | None = None
+    change_id: str | None = None
+    version: int | None = None  # the product version (iteration) the entry is about
+    incident: str | None = None
+    evidence: str | None = None  # the sealed manifest's sha256 of the change, where it has one
+
+
+class HealthLine(BaseModel):
+    """One line of a product's health card: the app, or its telemetry, judged apart so a collector
+    outage never reads as an app outage (ui-redesign.md, the product health card)."""
+
+    state: Literal["healthy", "degraded", "down", "recovering", "unknown", "not_live", "off"]
+    tone: Tone
+    text: str  # "Healthy", "Not answering", ...
+    detail: str = ""  # one plain sentence: what users meet
+    verified_at: datetime | None = None  # when this was last checked
+
+
+class ProductHealth(BaseModel):
+    app: HealthLine
+    telemetry: HealthLine
+    version: int | None = None  # the version users reach (the last healthy release)
+    released_at: datetime | None = None
+    affected_version: int | None = None  # the version an open incident counts against
+
+
+class StatusLine(BaseModel):
+    """The product's state in one plain phrase, shown once in its title row."""
+
+    tone: Tone
+    text: str
+
+
+class ProductOverview(BaseModel):
+    """The product page's three answers (ui-redesign.md): is it healthy, what changed, what next.
+    Everything here is decided by the engine; the page only shows it."""
+
+    product_id: str
+    status: StatusLine
+    health: ProductHealth
+    next: AttentionItem | None = None  # the one primary action, most urgent first
+    more: list[AttentionItem] = Field(default_factory=list)  # everything else waiting, in order
+    timeline: list[TimelineEntry] = Field(default_factory=list)  # newest first
+
+
+class EstimateView(BaseModel):
+    """What a new product usually takes, from the factory's own recent deliveries (UI-14); never a guess."""
+
+    mode: str
+    deliveries: int = 0
+    minutes: int | None = None  # median lead time, rounded up
+    cost_usd: float | None = None  # cost per delivered change (live mode only)
+    text: str
 
 
 class ProductOwnerInput(BaseModel):
