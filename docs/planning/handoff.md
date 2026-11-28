@@ -1,11 +1,27 @@
-# Agent Factory: handoff (updated 2026-11-26)
+# Agent Factory: handoff (updated 2026-11-28)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-26)
-- **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
-  first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
+## Current state (2026-11-28)
+- **Phase C, telemetry O1–O3, in review on `feat/telemetry-o1-o3`** (built in parallel with phase D's branches,
+  decided by Saravana 2026-11-28; plan [plans/telemetry-standards.md](plans/telemetry-standards.md)). Code map:
+  `engine/src/agent_factory/schemas/telemetry/log-record.v1.json` (the contract; copies in
+  `packs/*/template/telemetry/`); `telemetry/redact.py` (allow-lists `SPAN_ATTRIBUTES`, `LOG_ATTRIBUTES`,
+  `RESOURCE_KEYS`; masks, `RedactionError`), `telemetry/logs.py` (`ContractFormatter`, `OtlpBridge`, `ingest_mode`,
+  `configure`, used by `agent-factory serve`), `telemetry/metrics.py` (`METRICS`, `GET /api/metrics`),
+  `telemetry/traces.py` (`build_provider`, `RedactingProcessor`, `RedactingSpanExporter`, `trace_id_for`,
+  `change_span` in `pipeline._execute` / `_retro` / `_suggest`, `station_span`, `AgentSpans` in `observe.AgentCall`),
+  `telemetry/__init__.py` (`factory_id` in meta, `start` in the app's lifespan); `evidence.seal` writes
+  `telemetry.trace_id`. Packs: fastapi-service 1.3.0 (`app/observability.py`), nextjs-web 1.7.0 (`src/lib/redact.ts`,
+  `modules/logging/adapters/pino.ts` and `otlp-bridge.ts`, `modules/tracing/adapters/otel.ts` and `redacting.ts`,
+  the metrics port's `redactionFailed`). Tests: `tests/test_log_contract.py`, `tests/test_factory_metrics.py`
+  (promtool when `PROMTOOL` or `promtool` is found; CI installs it), `tests/test_telemetry_redaction.py`
+  (`tests/fake_otlp.py`), and each pack's own tests. **Live check (Saravana):** in the PR.
+- **Merged since 2026-11-26:** phase C's open core seam (#220) and phase D part 1, SSO with OIDC (#221). Their live
+  checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
+  the entries below, kept for that.
+- **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),
   `store.py` (`users.source`, `sso_user`, `check_username` allows `@`); `licensed/…/sso/` (`oidc.py` provider and
   config, `jwt.py` ID token checks, `__init__` the auth entry point); `images/auth/Dockerfile` targets; compose
@@ -23,7 +39,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   account), and that Account → API tokens refuses an SSO account. Second review (2026-11-27): `retired_usernames`
   (`Store.delete_user`, `is_retired`; refused in `create_user` and `sso_user`; backfilled at start from the audit
   log's `deleted user` records), nginx `location = /auth/sso`.
-- **Phase C, the open core seam, in review on `feat/open-core-seam`** ([ADR-0051](../adr/0051-open-core-seam.md),
+- **Phase C, the open core seam, merged (#220)** (was `feat/open-core-seam`; [ADR-0051](../adr/0051-open-core-seam.md),
   proposed; split confirmed by Saravana 2026-11-26). Code map: root `LICENSE` (directory map + Apache-2.0);
   `licensed/` (own `LICENSE` draft, `NOTICE`, package `agent_factory_licensed`: `licence/` the offline key and
   `issuers.txt`, `siem/` the hash-chained audit file, `__init__` the one entry point; tests in `licensed/tests/`,

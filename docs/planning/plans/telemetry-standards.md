@@ -403,6 +403,16 @@ outage never reads as an app outage):
 - Hidden scenarios never leave the factory.
 
 ## Slices (AI build and check time)
+**Progress:** O1, O2 and O3 built 2026-11-28 on `feat/telemetry-o1-o3` (see the roadmap's phase C entry for the code
+map). Where the build settled a detail the plan left open: the engine's switch is `AGENT_FACTORY_LOGS_INGEST` and the
+packs' `TELEMETRY_LOGS_INGEST` (both default `cluster-agent`); the factory's metrics are at `GET /api/metrics`, behind
+the gateway like every read (a collector scrapes with an API token); a change's trace id is derived from the factory id
+and the change id, so every run of a change and its retro share one trace and the manifest can name it at the seal; the
+packs read their resource attributes only from `OTEL_SERVICE_NAME`, `SERVICE_VERSION`, `DEPLOYMENT_ENVIRONMENT`,
+`AGENT_FACTORY_FACTORY_ID` and `AGENT_FACTORY_PRODUCT_ID` (O4 sets them from the engine), never from
+`OTEL_RESOURCE_ATTRIBUTES`. A redaction drop is counted and logged as a minimal line; it is not yet a factory event
+(no factory-wide event log exists outside the audit sink).
+
 Estimates are agent build time plus automated checks, not Saravana's time. His part is one live validation at the
 end.
 
