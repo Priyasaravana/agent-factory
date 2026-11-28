@@ -130,7 +130,11 @@ def main() -> None:
     if args.cmd == "serve":
         import uvicorn
 
-        uvicorn.run("agent_factory.app_factory:app", host=args.host, port=args.port)
+        from agent_factory.telemetry import logs
+
+        # every line on the log contract (telemetry plan §1); uvicorn's own config would replace it
+        logs.configure(os.environ.get("LOG_LEVEL", "INFO"))
+        uvicorn.run("agent_factory.app_factory:app", host=args.host, port=args.port, log_config=None)
     elif args.cmd == "openapi":
         from agent_factory.app_factory import create_app
 

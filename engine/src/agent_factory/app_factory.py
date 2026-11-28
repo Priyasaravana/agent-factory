@@ -13,10 +13,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sse_starlette.sse import EventSourceResponse
 
-from agent_factory import actions, extensions
+from agent_factory import actions, extensions, telemetry
 from agent_factory.agents import AgentRunner, ClaudeAgentRunner, FakeAgentRunner
 from agent_factory.config import FactoryConfig, SandboxConfig, load_factory_config
 from agent_factory.engine.pipeline import ChangeManager, FactoryError, InvalidRequestError, RefusedError
@@ -184,6 +184,9 @@ def create_app(factory: Factory | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         f = factory or build_factory()
         holder["f"] = f
+        # logs, metrics and traces on open standards (telemetry plan O1–O3): the factory id on every
+        # signal, spans made (exported only with OTEL_*), the changes gauges reading the store
+        telemetry.start(f.store)
         if f.sandbox is not None:
             f.sandbox.start()  # image, network and egress proxy; the first build takes a few minutes
         f.manager.host_watcher.start()  # host sleep is not agent time (hostclock.py)
@@ -217,6 +220,7 @@ def create_app(factory: Factory | None = None) -> FastAPI:
         await f.manager.preflight.stop()
         await f.manager.host_watcher.stop()
         await f.manager.shutdown()
+        telemetry.stop()
 
     app = FastAPI(
         title="Agent Software Factory API",
@@ -283,6 +287,12 @@ def create_app(factory: Factory | None = None) -> FastAPI:
             status_code=spec.status_code,
             tags=["agent-tool"] if spec.agent_tool else ["factory"],
         )
+
+    @app.get("/api/metrics", include_in_schema=False)
+    async def metrics() -> Response:
+        """The factory's own metrics in Prometheus text format (telemetry plan §5). Like every read, it
+        needs a signed-in caller through the gateway (a collector scrapes with an API token)."""
+        return Response(telemetry.METRICS.exposition(), media_type=telemetry.metrics.CONTENT_TYPE)
 
     @app.post(
         "/api/hooks/github",
