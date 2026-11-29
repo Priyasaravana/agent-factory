@@ -3,7 +3,7 @@
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-28)
+## Current state (2026-11-29)
 - **Phase C, telemetry O1–O3, in review on `feat/telemetry-o1-o3`** (built in parallel with phase D's branches,
   decided by Saravana 2026-11-28; plan [plans/telemetry-standards.md](plans/telemetry-standards.md)). Code map:
   `engine/src/agent_factory/schemas/telemetry/log-record.v1.json` (the contract; copies in
@@ -24,7 +24,26 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   A dry-run factory CLI sent logs and spans to the pinned collector, and the trace ID matched stdout and
   the signed evidence manifest. **Live check (Saravana):**
   [verify telemetry O1–O3](../upgrading.md#verify-telemetry-o1o3).
-- **Merged since 2026-11-26:** phase C's open core seam (#220) and phase D part 1, SSO with OIDC (#221). Their live
+- **Phase D part 2, SIEM delivery and the account uid, merged 2026-11-29 (#223)** (was `feat/siem-export`;
+  [ADR-0053](../adr/0053-siem-delivery.md), proposed).
+  Code map: `licensed/…/siem/delivery.py` (`Forwarder`: cursor in `<audit>/.delivery/`, lock, `deliver_once`,
+  backoff, `status`; `HttpsTransport` ndjson | splunk-hec; `SyslogTlsTransport`; `pending`; `transports_from_env`),
+  `siem/__init__` (`Export` sink, `audit_line`, `verify_export`, CLI `agent-factory-siem verify|verify-record|status`),
+  `agent_factory_licensed._siem` (destinations from `.env`, `siem-delivery` loaded or refused with the reason);
+  core `extensions.Registry.audit_status`, `EditionView.audit` (`AuditDeliveryView`), `EditionCard` "Audit export".
+  uid: `factory_auth` `/auth/check` `X-Auth-Uid`; nginx `$auth_uid`; `identity.Identity.uid`, `UID_PATTERN`,
+  `is_person`; `Product.created_by_uid`, `Change.requested_by_uid`, `RiskHold.requested_by_uid`,
+  `pipeline._requester_uid`, `approve_risk(by_uid=)`, `actions._may_steer`. Tests: `licensed/tests/test_siem_delivery.py`
+  (real TLS servers for HTTPS and syslog), `engine/tests/test_identity.py`, `test_extensions.py`,
+  `test_least_privilege.py`, auth `test_auth.py` / `test_sso.py`. **Live check (Saravana):** in the PR.
+  Security review fixes (PR #223): risk holds name the change's requester (`approve_risk` checks the hold and the
+  change), auto continuations carry `requested_by_uid`; `is_person` denies a bound record to a caller without an
+  id; HEC needs an integer `code` 0 (`delivery.hec_accepted`); transports declare `acknowledged`, status
+  `guarantee` (syslog: best effort, `sent`), `AGENT_FACTORY_SIEM_REQUIRE_ACK`; `verify` needs a trusted record
+  and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
+  an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
+- **Merged since 2026-11-26:** phase C's open core seam (#220), phase D part 1, SSO with OIDC (#221), the reference
+  plans (#222) and SIEM delivery with the account uid (#223). Their live
   checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
   the entries below, kept for that.
 - **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
@@ -76,6 +95,13 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   Phase D gate of its own for the UI with a real operating-task rehearsal.
   Revised again 2026-11-27 for the tenant boundary: every read the UI makes is scoped to one factory by the server
   (Settings, Home, Insights, product, evidence and trace links), caches keyed to it, a two-factory test.
+- **Reference plans added 2026-11-27 (docs only, nothing decided):**
+  [plans/enterprise-integration.md](plans/enterprise-integration.md) (environments, minted credentials, teams and
+  visibility, audit, continuity; proposed phases P and R) and [plans/stack-packs-breadth.md](plans/stack-packs-breadth.md)
+  (three tiers of packs). Both are in the roadmap backlog; their questions are Saravana's call.
+  Revised 2026-11-28 for the review of #222: the best-effort pack tier stays FAILED or HELD without evidence, and
+  every environment the factory gates keeps a customer-controlled rollback path that never waits on the factory
+  (handoff's rollback environment, gitops' revert), with a real rollback in the factory-off drills.
 - **S-06 (#214, `security/s06-secret-files`)** (the last of phase A item 4). Code: `secret_refs.EnvBackend`
   (`NAME_FILE`), `GitHubAppBackend` (`github-app://`, JWT RS256 from the app's key file, cached in memory until ten
   minutes before expiry, no redirects), `scripts/secrets-to-files.py` / `make secrets-files`, the `.secrets` mount,

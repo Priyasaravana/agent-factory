@@ -90,6 +90,19 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _requester_uid(requested_by: str | None, product: Product) -> str | None:
+    """The account id to record beside a change's requester (ADR-0052): the caller's when they are the requester,
+    the creator's when the factory starts a change on the creator's behalf, else none (a system requester)."""
+    from agent_factory.identity import current_identity
+
+    who = current_identity()
+    if requested_by is None or requested_by == who.user:
+        return who.uid or None
+    if requested_by == product.created_by:
+        return product.created_by_uid
+    return None
+
+
 def slugify(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return (s or "app")[:40].strip("-")
@@ -539,13 +552,16 @@ class ChangeManager:
         kind: ChangeKind | None = None,
         source: ChangeSource = ChangeSource.ui,
         requested_by: str | None = None,
+        requested_by_uid: str | None = None,
         provided: dict[str, dict[str, Any]] | None = None,
         continues: PrContinuation | None = None,
     ) -> Change:
         """Start a change to a product (ADR-0030). The kind defaults to `new` for the
         first change and `feature` after it; the requester to the signed-in user. `provided`:
         entry artifacts from the org's own tools, by key (ADR-0039 §5). `continues`: a CI fix that
-        continues another change's pull request (`fix_ci`, J3)."""
+        continues another change's pull request (`fix_ci`, J3). `requested_by_uid`: the requester's account id
+        when the factory starts a change on someone's behalf (a continuation started by itself), else worked out
+        from the caller (`_requester_uid`)."""
         from agent_factory.identity import current_identity
 
         if product.retirement is not None:
@@ -601,6 +617,7 @@ class ChangeManager:
             kind=kind,
             source=source,
             requested_by=requested_by or current_identity().user,
+            requested_by_uid=requested_by_uid or _requester_uid(requested_by, product),
             provided=dict(provided or {}),
             continues=continues,
             created_at=now,
@@ -928,14 +945,26 @@ class ChangeManager:
             raise FactoryError(f"change is '{change.status}', not waiting for a change-risk approval")
         return change, change.risk_hold
 
-    def approve_risk(self, change_id: str, by: str, reason: str, now: datetime | None = None) -> Change:
+    def approve_risk(
+        self, change_id: str, by: str, reason: str, now: datetime | None = None, by_uid: str = ""
+    ) -> Change:
         """A second admin accepts the risky changes with a reason (ADR-0027). The
         requester may approve their own only as break-glass: allowed by config, after
         the cooling-off delay, and flagged in the evidence."""
         change, hold = self._awaiting_risk(change_id)
         policy = self.cfg.change_risk
         now = now or _now()
-        own = bool(hold.requested_by) and by == hold.requested_by
+        # the requester's own approval, by name or by account id (ADR-0052): either one makes it their own, so a
+        # rename never turns a self-approval into a second person's
+        # A hold persisted before the requester was recorded on it named the product's creator, so the change's
+        # own requester is checked too: either record makes the approval the approver's own.
+        own = any(
+            (bool(name) and by == name) or (bool(uid) and bool(by_uid) and by_uid == uid)
+            for name, uid in (
+                (hold.requested_by, hold.requested_by_uid),
+                (change.requested_by, change.requested_by_uid),
+            )
+        )
         if own:
             if not policy.break_glass:
                 raise FactoryError("you asked for this change, so another admin must approve it (break-glass is off)")
@@ -1245,12 +1274,14 @@ class ChangeManager:
             feedback=items,
         )
         requester = (original.requested_by or by) if auto else by
+        requester_uid = original.requested_by_uid if auto and original.requested_by else None
         change = self.start_change(
             product,
             change_request=pr_loop.feedback_request(pr, items, original.id),
             kind=original.kind,
             source=ChangeSource.review,
             requested_by=requester,
+            requested_by_uid=requester_uid,
             workflow_id=original.workflow_id,
             continues=cont,
         )
@@ -1307,12 +1338,14 @@ class ChangeManager:
             auto=auto,
         )
         requester = (original.requested_by or by) if auto else by
+        requester_uid = original.requested_by_uid if auto and original.requested_by else None
         change = self.start_change(
             product,
             change_request=pr_loop.fix_request(pr, original.id),
             kind=original.kind,
             source=ChangeSource.ci,
             requested_by=requester,
+            requested_by_uid=requester_uid,
             workflow_id=original.workflow_id,
             continues=cont,
         )
@@ -1998,13 +2031,15 @@ class ChangeManager:
             if result.outcome == StationOutcome.needs_approval:
                 change.attempts[sid] -= 1  # waiting for a person is not an attempt
                 change.status = ChangeStatus.awaiting_risk_approval
-                product_now = self.store.get_product(change.product_id) or product
+                # the hold names the change's requester, not the product's creator: a follow-up change asked
+                # for by another admin is theirs, so they never count as its independent approver (ADR-0027)
                 change.risk_hold = RiskHold(
                     digest=result.approval_digest or "",
                     station=sid,
                     since=_now(),
                     findings=result.approval_findings,
-                    requested_by=product_now.created_by,
+                    requested_by=change.requested_by,
+                    requested_by_uid=change.requested_by_uid,
                 )
                 change.last_failure = result.failure_evidence
                 change.summary = result.summary
