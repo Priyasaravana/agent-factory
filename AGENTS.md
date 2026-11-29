@@ -408,6 +408,12 @@
   by signxml, at a fixed place (child of the Response or the Assertion), and every value is read from the signed
   element; one assertion per document, no DTD, no comments in the assertion. Tests in `licensed/tests/test_saml.py`
   (a fake identity provider that signs real assertions).
+- Tests stay hermetic and run in parallel (`pytest -n auto` in CI and `scripts/check all`): a test never depends on the
+  machine having Docker, a registry or a cluster (`make_factory` reports the environment up; a test about an outage
+  sets its own `env_check`), and no test shares state through files outside its `tmp_path` or ports it didn't pick.
+  The licensed features are also tested against independent implementations (`licensed/tests/standins/`: Keycloak,
+  Vector, moto), skipped unless `AF_STANDINS=1`; a new integration gets a stand-in there when one exists, pinned in
+  `scripts/standins.sh` by SHA-256 or locked in the `standins` extra.
 - Record significant decisions as ADRs in `docs/adr/`. Every ADR has a **Best practices** section mapping the decision to
   `docs/practices.md` (from ADR-0041 on); update practices.md in the same change when a decision
   closes or opens an item there.

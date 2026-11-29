@@ -26,7 +26,8 @@ jobs:
           tar -xzf /tmp/prom.tgz -C /tmp "prometheus-$v.linux-amd64/promtool"
           echo "PROMTOOL=/tmp/prometheus-$v.linux-amd64/promtool" >> "$GITHUB_ENV"
       - run: cd engine && uv run --python 3.12 --extra dev ruff check src tests
-      - run: cd engine && uv run --python 3.12 --extra dev pytest -q
+      # in parallel across the runner's cores (pytest-xdist): the suite is hermetic, ~4x faster than one at a time
+      - run: cd engine && uv run --python 3.12 --extra dev pytest -q -n auto
       - name: OpenAPI contract is up to date
         run: |
           cd engine && uv run --python 3.12 agent-factory openapi --out /tmp/openapi.json
@@ -49,6 +50,18 @@ jobs:
       - run: cd licensed && uv run --python 3.12 --extra dev ruff check src tests
       - run: cd licensed && uv run --python 3.12 --extra dev ruff format --check src tests
       - run: cd licensed && uv run --python 3.12 --extra dev pytest -q
+  standins:
+    # the licensed features against independent implementations, all on 127.0.0.1 over TLS with checked
+    # certificates (licensed/tests/standins): Keycloak for OIDC and SAML, Vector as HTTPS NDJSON, Splunk HEC and
+    # syslog/TLS collectors, moto for AWS KMS. Keycloak and Vector pinned by SHA-256 (scripts/standins.sh), moto locked.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Java 21 for Keycloak (preinstalled on the runner)
+        run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - run: scripts/standins.sh test
   web:
     runs-on: ubuntu-latest
     steps:
@@ -116,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: git config --global user.email ci@example.com && git config --global user.name ci
-      - run: cd engine && uv run --python ${{ matrix.python }} --extra dev pytest -q
+      - run: cd engine && uv run --python ${{ matrix.python }} --extra dev pytest -q -n auto
 
   # What we ship, not just the source: every image builds, the engine's tests pass
   # on the Python inside the factory image, and the sandbox can verify the golden
@@ -172,7 +185,7 @@ jobs:
               cp -r /src /tmp/src && cd /tmp/src/engine &&
               git config --global user.email ci@example.com && git config --global user.name ci &&
               git config --global --add safe.directory "*" &&
-              uv run --python "$(command -v python3)" --extra dev pytest -q'
+              uv run --python "$(command -v python3)" --extra dev pytest -q -n auto'
       - name: the images ship exactly the lockfiles' versions (S-07)
         run: |
           for pkg in engine:af-factory:ci auth:af-auth:ci; do
