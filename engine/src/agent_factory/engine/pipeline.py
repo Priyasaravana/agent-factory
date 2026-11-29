@@ -6,6 +6,7 @@ route. Every transition is persisted, so any run can be resumed or audited.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 import traceback
@@ -78,6 +79,10 @@ class RefusedError(FactoryError):
 
 # a change in one of these states has stopped: feedback may start the next iteration
 # how a hold says production could not be put back on its last healthy release (ADR-0046)
+log = logging.getLogger(__name__)
+# the seal a cancel or a close starts (`cancel`); shutdown lets it finish rather than cancel it (ADR-0054)
+SEAL_TASK = "seal-"
+SEAL_SHUTDOWN_SECONDS = 30.0
 RESTORE_FAILED = "production was NOT restored to its last healthy release: production needs a person"
 FEEDBACK_OPEN = {ChangeStatus.awaiting_feedback, ChangeStatus.held, ChangeStatus.failed, ChangeStatus.cancelled}
 
@@ -170,10 +175,19 @@ class ChangeManager:
             )
 
     async def shutdown(self) -> None:
-        """Stop in-flight changes; they are marked interrupted on next startup."""
+        """Stop in-flight changes; they are marked interrupted on next startup. A seal already under way (after a
+        cancel or a close) is let finish, within SEAL_SHUTDOWN_SECONDS: the seal publishes atomically at its end
+        (ADR-0054), so cancelling it would leave the earlier seal without the stop that a person just recorded."""
         tasks = [t for t in self._tasks.values() if not t.done()]
+        seals = [t for t in tasks if t.get_name().startswith(SEAL_TASK)]
         for t in tasks:
-            t.cancel()
+            if t not in seals:
+                t.cancel()
+        if seals:
+            _, late = await asyncio.wait(seals, timeout=SEAL_SHUTDOWN_SECONDS)
+            for t in late:
+                log.warning("evidence seal %s did not finish before shutdown; Seal again is offered", t.get_name())
+                t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     # ------------------------------------------------------------ products ---
@@ -1008,7 +1022,7 @@ class ChangeManager:
         self._sync_product(change)
         self.store.add_event(change.id, EventKind.status, "change cancelled by human")
         self._tasks[change_id] = asyncio.get_running_loop().create_task(
-            self._seal_after_cancel(change_id, task), name=f"seal-{change_id}"
+            self._seal_after_cancel(change_id, task), name=f"{SEAL_TASK}{change_id}"
         )
         return change
 

@@ -143,3 +143,15 @@ async def test_a_decision_made_while_post_delivery_work_runs_is_kept(make_factor
             second = await c.post(f"/api/changes/{change.id}/{again}", json=payload)
             assert second.status_code == 422 and f"already {state}" in second.json()["detail"]
     await ctx.__aexit__(None, None, None)
+
+
+async def test_shutdown_lets_a_seal_under_way_finish(make_factory):
+    """A seal publishes atomically at its end (ADR-0054): shutting down straight after a cancel must not cancel it,
+    or the evidence keeps the earlier seal without the stop a person just recorded (PR #226 review)."""
+    f = make_factory(FakeExecutor(fail_on=["make verify"] * 10))
+    change = f.manager.start_change(f.manager.create_product(PRODUCT))
+    assert await wait_run(f, change.id, 60) == ChangeStatus.held
+    f.manager.cancel(change.id)
+    await f.manager.shutdown()
+    sealed = f.manager.ws.data_dir / "artifacts" / change.id / "events.jsonl"
+    assert "change cancelled by human" in sealed.read_text()
