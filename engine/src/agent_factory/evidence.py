@@ -31,6 +31,7 @@ artifacts folder) and secret values (every stored text goes through REDACTOR).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -38,6 +39,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 MANIFEST = "manifest.json"
@@ -68,9 +70,14 @@ def list_files(folder: Path) -> list[dict[str, Any]]:
     return out
 
 
-def build_manifest(folder: Path, facts: dict[str, Any], sealed_at: datetime) -> dict[str, Any]:
+def build_manifest(
+    folder: Path, facts: dict[str, Any], sealed_at: datetime, updates: dict[str, bytes] | None = None
+) -> dict[str, Any]:
     """The manifest for the folder as it is now. `facts`: run, order, source, image, outcome."""
-    files = list_files(folder)
+    by_path = {f["path"]: f for f in list_files(folder)}
+    for name, body in (updates or {}).items():
+        by_path[name] = {"path": name, "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
+    files = [by_path[name] for name in sorted(by_path)]
     return {
         "_type": SCHEMA,
         "sealed_at": sealed_at.astimezone(UTC).isoformat(),
@@ -80,7 +87,7 @@ def build_manifest(folder: Path, facts: dict[str, Any], sealed_at: datetime) -> 
     }
 
 
-def build_pillar_index(folder: Path) -> dict[str, Any]:
+def build_pillar_index(folder: Path, pending: tuple[str, ...] = ()) -> dict[str, Any]:
     """Evidence grouped by quality pillar (ADR-0024): each pillar's readiness signals
     (from readiness.json, when the change reached the Quality gate station) and its files."""
     from agent_factory.pillars import BY_ID, IDS, evidence_pillar
@@ -96,11 +103,9 @@ def build_pillar_index(folder: Path) -> dict[str, Any]:
         if p in index:
             index[p]["signals"].append({"id": sig.get("id"), "ok": bool(sig.get("ok"))})
     other = []
-    for f in list_files(folder):
-        if f["path"] == PILLAR_INDEX:
-            continue
-        p = evidence_pillar(f["path"])
-        (index[p]["files"] if p in index else other).append(f["path"])
+    for name in sorted(({f["path"] for f in list_files(folder)} | set(pending)) - {PILLAR_INDEX}):
+        p = evidence_pillar(name)
+        (index[p]["files"] if p in index else other).append(name)
     for v in index.values():
         v["passed"] = sum(1 for x in v["signals"] if x["ok"])
         v["applicable"] = len(v["signals"])
@@ -226,16 +231,23 @@ def latest_seal(store: Any, change_id: str) -> dict[str, Any] | None:
     return seals[-1][2] if seals else None
 
 
-def seal_problem(store: Any, change_id: str) -> str | None:
-    """Why the change's latest seal attempt wasn't signed, while no seal has succeeded since; else None."""
-    failed = store.events_with_key([change_id], SEAL_FAILED)
+def seal_problems(store: Any, change_ids: list[str]) -> dict[str, str]:
+    """Unresolved signing failures for the requested changes, from the latest failure and seal per change."""
+    failed = {cid: (at, data) for cid, at, data in store.events_with_key(change_ids, SEAL_FAILED)}
     if not failed:
-        return None
-    sealed = store.events_with_key([change_id], "evidence_seal")
-    if sealed and sealed[-1][1] >= failed[-1][1]:
-        return None
-    reason = failed[-1][2].get("reason") if isinstance(failed[-1][2], dict) else None
-    return str(reason or "the evidence couldn't be signed")
+        return {}
+    sealed = {cid: at for cid, at, _ in store.events_with_key(list(failed), "evidence_seal")}
+    out = {}
+    for cid, (at, data) in failed.items():
+        if cid in sealed and sealed[cid] >= at:
+            continue
+        reason = data.get("reason") if isinstance(data, dict) else None
+        out[cid] = str(reason or "the evidence couldn't be signed")
+    return out
+
+
+def seal_problem(store: Any, change_id: str) -> str | None:
+    return seal_problems(store, [change_id]).get(change_id)
 
 
 def verify_seal(data_dir: Path, change_id: str, seal: dict[str, Any] | None) -> Verification:
@@ -250,10 +262,70 @@ def verify_seal(data_dir: Path, change_id: str, seal: dict[str, Any] | None) -> 
     )
 
 
-def _seal_reason(exc: BaseException) -> str:
+async def sign_snapshot(data_dir: Path, manifest: dict[str, Any]) -> tuple[bytes, str, str]:
+    """Perform potentially remote signing off the event loop and verify the result before publication."""
+    from agent_factory import signing
+
+    body = render_manifest(manifest)
+
+    signer = signing.signer_for(data_dir)
+
+    def signed() -> tuple[bytes, str, str]:
+        signature = signer.sign(body)
+        public = signer.public_blob()
+        if not signing.check(body, signature, {public}).ok:
+            raise SealNotSigned("the signing service did not return a valid signature for this manifest")
+        return body, signature, signing.fingerprint(public)
+
+    if isinstance(signer, signing.LocalSigner):
+        return signed()
+    return await asyncio.to_thread(signed)
+
+
+def publish_snapshot(
+    folder: Path, updates: dict[str, bytes], manifest: dict[str, Any], body: bytes, signature: str
+) -> str:
+    """Stage all writes before replacing evidence files, with the manifest published last."""
+    digest = hashlib.sha256(body).hexdigest()
+    sums = [f"{f['sha256']}  {f['path']}" for f in manifest["files"]]
+    sums.append(f"{digest}  {MANIFEST}")
+    published = {**updates, SUMS: ("\n".join(sums) + "\n").encode(), SIGNATURE: signature.encode(), MANIFEST: body}
+    with TemporaryDirectory(prefix=".evidence-", dir=folder.parent) as tmp:
+        stage = Path(tmp)
+        for name, content in published.items():
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        previous = stage / "previous"
+        for name in published:
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                backup = previous / name
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                os.link(target, backup)
+        replaced: list[str] = []
+        try:
+            for name in published:
+                os.replace(stage / name, folder / name)
+                replaced.append(name)
+        except OSError:
+            for name in reversed(replaced):
+                backup = previous / name
+                if backup.exists():
+                    os.replace(backup, folder / name)
+                else:
+                    (folder / name).unlink()
+            raise
+    return digest
+
+
+def seal_reason(exc: BaseException) -> str:
     """A short, printable reason for a seal that couldn't be signed (never a credential: signers' errors name
     the key and the service, not what authenticated to it)."""
-    text = str(exc) or type(exc).__name__
+    from agent_factory.secret_refs import REDACTOR
+
+    text = REDACTOR.text(str(exc) or type(exc).__name__)
     return "".join(c for c in text if c.isprintable())[:300]
 
 
@@ -272,14 +344,12 @@ async def seal(mgr: Any, change: Any, product: Any) -> str:
     folder = mgr.ws.data_dir / "artifacts" / change.id
     folder.mkdir(parents=True, exist_ok=True)
     events = mgr.store.list_events(change.id)
-    (folder / "events.jsonl").write_text("".join(e.model_dump_json() + "\n" for e in events))
+    updates = {"events.jsonl": "".join(e.model_dump_json() + "\n" for e in events).encode()}
     wt = mgr.ws.change_dir(change.id)
-    spec_dir = folder / "spec"
     for name in ("spec.md", "requirements.yaml"):
         src = wt / "docs" / name
         if src.is_file():
-            spec_dir.mkdir(exist_ok=True)
-            (spec_dir / name).write_bytes(src.read_bytes())
+            updates[f"spec/{name}"] = src.read_bytes()
     commit = None
     repo = mgr.ws.product_dir(product.slug)
     if repo.is_dir():
@@ -319,20 +389,18 @@ async def seal(mgr: Any, change: Any, product: Any) -> str:
         # the artifact ledger (ADR-0037): ledger.json is hashed with the other files
         "artifacts": Ledger(folder).summary(),
     }
-    (folder / PILLAR_INDEX).write_text(json.dumps(build_pillar_index(folder), indent=2) + "\n")
-    manifest = build_manifest(folder, facts, datetime.now(UTC))
+    updates[PILLAR_INDEX] = (json.dumps(build_pillar_index(folder, tuple(updates)), indent=2) + "\n").encode()
+    manifest = build_manifest(folder, facts, datetime.now(UTC), updates)
     from agent_factory import signing
 
-    # Signed before anything of the seal is written (ADR-0054): a signer that can't sign (a customer KMS
-    # unreachable, a lapsed licence) leaves the earlier seal and signature as they were, records why, and
-    # fails closed. Never signed with another key instead (`signing.signer_for`).
-    body = render_manifest(manifest)
     try:
-        signer = signing.signer_for(mgr.ws.data_dir)
-        signature = signer.sign(body)
-        signed_by = signing.fingerprint(signer.public_blob())
-    except Exception as exc:  # noqa: BLE001 — every way signing fails is recorded the same way, then raised
-        reason = _seal_reason(exc)
+        body, signature, signed_by = await sign_snapshot(mgr.ws.data_dir, manifest)
+        current = mgr.store.get_change(change.id)
+        if current is None or current.updated_at != change.updated_at or current.status != change.status:
+            raise SealNotSigned("the change was updated while the evidence was being signed")
+        digest = publish_snapshot(folder, updates, manifest, body, signature)
+    except Exception as exc:  # noqa: BLE001 - record a recoverable failure regardless of which step failed
+        reason = seal_reason(exc)
         mgr.store.add_event(
             change.id,
             EventKind.decision,
@@ -340,10 +408,6 @@ async def seal(mgr: Any, change: Any, product: Any) -> str:
             data={SEAL_FAILED: {"reason": reason, "signer": os.environ.get(signing.SIGNER_ENV, "") or "local"}},
         )
         raise SealNotSigned(reason) from exc
-    digest = write_manifest(folder, manifest)
-    if digest != hashlib.sha256(body).hexdigest():  # the bytes signed are the bytes written
-        raise SealNotSigned("manifest.json changed while it was sealed")
-    (folder / SIGNATURE).write_text(signature)
     t = manifest["totals"]
     mgr.store.add_event(
         change.id,

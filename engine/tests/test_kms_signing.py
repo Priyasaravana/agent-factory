@@ -23,7 +23,7 @@ from test_api import _client
 from test_attention import _change, _product
 
 from agent_factory import attention, evidence, extensions, levels, signing
-from agent_factory.models import ChangeStatus, EventLevel
+from agent_factory.models import ChangeStatus, EventKind, EventLevel
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -146,6 +146,28 @@ def kms_signer(monkeypatch):
     return s
 
 
+def test_publication_error_restores_the_previous_snapshot(tmp_path, monkeypatch):
+    folder = tmp_path / "c1"
+    folder.mkdir()
+    (folder / "events.jsonl").write_bytes(b"old event")
+    (folder / evidence.MANIFEST).write_bytes(b"old manifest")
+    (folder / evidence.SIGNATURE).write_bytes(b"old signature")
+    old = {p.name: p.read_bytes() for p in folder.iterdir()}
+    updates = {"events.jsonl": b"new event"}
+    manifest = evidence.build_manifest(folder, {}, datetime.now(UTC), updates)
+    replace = evidence.os.replace
+
+    def unavailable(src, dst):
+        if Path(src).name == evidence.MANIFEST:
+            raise OSError("storage unavailable")
+        return replace(src, dst)
+
+    monkeypatch.setattr(evidence.os, "replace", unavailable)
+    with pytest.raises(OSError, match="storage unavailable"):
+        evidence.publish_snapshot(folder, updates, manifest, evidence.render_manifest(manifest), "new signature")
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == old
+
+
 async def test_an_unsigned_seal_is_held_visible_and_sealed_again_once_the_signer_works(make_factory, kms_signer):
     """ADR-0054's fail-closed rule, end to end: the KMS can't sign, so nothing of the seal is written and nothing
     is signed with the local key; the change still stops normally; the evidence page and Needs-you say why; once
@@ -172,6 +194,14 @@ async def test_an_unsigned_seal_is_held_visible_and_sealed_again_once_the_signer
         assert detail["actions"][0]["kind"] == "reseal" and detail["actions"][0]["blocking"]
         needs = (await c.get("/api/attention", headers=MEMBER)).json()
         assert any(a["kind"] == "reseal" and a["change_id"] == change_id for a in needs)
+        original = f.store.get_change(change_id)
+        assert original is not None
+        next_change = original.model_copy(
+            update={"id": "following-change", "iteration": original.iteration + 1, "status": ChangeStatus.queued}
+        )
+        f.store.save_change(next_change)
+        needs = (await c.get("/api/attention", headers=MEMBER)).json()
+        assert any(a["kind"] == "reseal" and a["change_id"] == change_id for a in needs)
 
         r = await c.post(f"/api/changes/{change_id}/evidence/seal", headers=MEMBER)
         assert r.status_code == 422 and "still not sealed" in r.json()["detail"]
@@ -183,6 +213,8 @@ async def test_an_unsigned_seal_is_held_visible_and_sealed_again_once_the_signer
         ev = r.json()
         assert ev["sealed"] and ev["intact"] and ev["signature_ok"] and ev["seal_problem"] is None
         assert ev["signed_by"] == signing.fingerprint(kms_signer.public_blob())
+        same = (await c.post(f"/api/changes/{change_id}/evidence/seal", headers=MEMBER)).json()
+        assert same["sha256"] == ev["sha256"]
         key = (await c.get("/api/evidence/key", headers=MEMBER)).json()
         assert key["kind"] == "test-kms" and key["key_ref"] == kms_signer.key_ref
         assert key["public_key"].startswith("ecdsa-sha2-nistp256 ")
@@ -199,13 +231,17 @@ async def test_a_failed_later_seal_leaves_the_earlier_seal_and_signature_untouch
         change_id = product["latest_change_id"]
         assert await wait_run(f, change_id) == ChangeStatus.awaiting_feedback
         folder = f.manager.ws.data_dir / "artifacts" / change_id
-        before = {n: (folder / n).read_bytes() for n in (evidence.MANIFEST, evidence.SIGNATURE)}
+        before = {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        change = f.store.get_change(change_id)
+        persisted = f.store.get_product(product["id"])
+        assert change and persisted
+        f.store.add_event(change_id, EventKind.decision, "the owner updated the decision")
         kms_signer.broken = "the licence expired on 2026-11-01"
-        with pytest.raises(evidence.SealNotSigned, match="licence expired"):
-            await f.manager.reseal(change_id)
-        assert {n: (folder / n).read_bytes() for n in before} == before
+        await f.manager._seal(change, persisted)
+        assert {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
         seal = evidence.latest_seal(f.store, change_id)
         assert seal and seal["sha256"] == hashlib.sha256(before[evidence.MANIFEST]).hexdigest()
+        assert evidence.verify_seal(f.manager.ws.data_dir, change_id, seal).intact
         assert evidence.seal_problem(f.store, change_id) == "the licence expired on 2026-11-01"
     await ctx.__aexit__(None, None, None)
 

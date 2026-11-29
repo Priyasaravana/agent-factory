@@ -64,7 +64,7 @@ def urllib_http(method: str, url: str, headers: dict[str, str], body: bytes | No
     opener = urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(req, timeout=TIMEOUT) as r:
-            return r.status, r.read(MAX_BODY)
+            return r.status, r.read(MAX_BODY + 1)
     except urllib.error.HTTPError as e:
         return e.code, e.read(10_000)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -95,32 +95,12 @@ def call(
             last = exc
             continue
         if 200 <= status < 300:  # noqa: PLR2004
+            if len(out) > MAX_BODY:
+                raise KmsError(f"{what}: response is too large")
             return out
-        problem = _problem(out)
         if status == 429 or status >= 500:  # noqa: PLR2004
-            last = Transient(f"{what}: HTTP {status}{problem}")
+            last = Transient(f"{what}: HTTP {status}")
             continue
-        raise KmsError(f"{what}: HTTP {status}{problem}")
+        raise KmsError(f"{what}: HTTP {status}")
     assert last is not None
     raise Transient(f"{last} (after {ATTEMPTS} tries)")  # still unreachable: callers may fall back to a cache
-
-
-def _problem(body: bytes) -> str:
-    """A short, printable reason from an error body (never the request, never a token)."""
-    import json
-
-    try:
-        data = json.loads(body)
-    except ValueError:
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    msg = data.get("message") or data.get("Message") or data.get("error_description")
-    err = data.get("error")
-    if isinstance(err, dict):
-        msg = msg or err.get("message")
-        err = err.get("code") or err.get("status")
-    kind = data.get("__type") or err
-    text = ": ".join(str(x) for x in (kind, msg) if x)
-    text = "".join(c for c in text if c.isprintable())[:200]
-    return f" ({text})" if text else ""

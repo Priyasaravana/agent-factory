@@ -33,9 +33,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Protocol
 
 from agent_factory_licensed.kms import env as _env
@@ -111,14 +113,19 @@ class KmsSigner:
         ref_id = hashlib.sha256(f"{service.kind}\n{service.key_ref}".encode()).hexdigest()[:24]
         self.cache_file = self.cache_dir / f"{service.kind}-{ref_id}.pub"
         self._live: tuple[sshsig.PublicKey, str] | None = None  # what the KMS said in this process
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     # -- the key
     def _cached(self) -> bytes | None:
         try:
-            return sshsig.blob_from_line(self.cache_file.read_text())
-        except OSError:
+            cached = sshsig.blob_from_line(self.cache_file.read_text())
+        except FileNotFoundError:
             return None
+        except (OSError, UnicodeError) as exc:
+            raise KmsError("the cached KMS public key cannot be read") from exc
+        if cached is None:
+            raise KmsError("the cached KMS public key is invalid")
+        return cached
 
     def _check_pin(self, blob: bytes) -> None:
         if self.pin and sshsig.fingerprint(blob) != self.pin:
@@ -145,9 +152,14 @@ class KmsSigner:
                 )
             if cached is None:
                 self.cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-                self.cache_file.write_text(
-                    f"{sshsig.public_line(blob)} {sshsig.IDENTITY}\n# {self.kind} {self.key_ref}\n"
-                )
+                with NamedTemporaryFile(mode="w", dir=self.cache_dir, delete=False) as saved:
+                    path = Path(saved.name)
+                    try:
+                        saved.write(f"{sshsig.public_line(blob)} {sshsig.IDENTITY}\n# {self.kind} {self.key_ref}\n")
+                        saved.close()
+                        os.replace(path, self.cache_file)
+                    finally:
+                        path.unlink(missing_ok=True)
                 log.info("evidence signing key from %s: %s", self.kind, sshsig.fingerprint(blob))
             self._live = (public, rsa_hash)
             return self._live
@@ -166,9 +178,10 @@ class KmsSigner:
     def sign(self, message: bytes) -> str:
         if not self.licence.grants(FEATURE):
             raise KmsError(f"evidence not signed: {self.licence.why_not(FEATURE)}")
-        public, rsa_hash = self._fetch()
-        data = sshsig.signed_data(message)
-        signature = self.service.sign(sshsig.digest(public, data, rsa_hash), public, rsa_hash)
+        with self._lock:
+            public, rsa_hash = self._fetch()
+            data = sshsig.signed_data(message)
+            signature = self.service.sign(sshsig.digest(public, data, rsa_hash), public, rsa_hash)
         try:  # a KMS answer is checked before it is written: a wrong key or a corrupted reply fails here
             sshsig.verify(public, signature, data, rsa_hash)
         except (sshsig.InvalidSignature, ValueError) as exc:
@@ -187,7 +200,7 @@ class KmsSigner:
         for f in files:
             try:
                 b = sshsig.blob_from_line(f.read_text())
-            except OSError:
+            except (OSError, UnicodeError):
                 continue
             if b is not None:
                 out[sshsig.fingerprint(b)] = b
@@ -196,12 +209,11 @@ class KmsSigner:
     def trusted(self) -> set[bytes]:
         """The current key and the earlier ones named in AGENT_FACTORY_KMS_ALSO_TRUST. Never needs the KMS."""
         keys: set[bytes] = set()
-        current = self._cached()
-        if current is None:
-            try:
-                current = self.public_blob()
-            except KmsError:
-                current = None
+        try:
+            current = self._cached()
+        except KmsError:
+            log.warning("the cached KMS public key cannot be trusted")
+            current = None
         if current is not None and not (self.pin and sshsig.fingerprint(current) != self.pin):
             keys.add(current)
         known = self._known()

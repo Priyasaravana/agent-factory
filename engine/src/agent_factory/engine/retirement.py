@@ -187,7 +187,7 @@ class Retirer:
                 return "done", "the app and its temporary environments were removed; its port is free"
             if step_id == "archive-repo":
                 return await self._archive_repo(product, latest)
-            return "done", self._seal(self.store.get_product(product.id) or product, r, changes)
+            return "done", await self._seal(self.store.get_product(product.id) or product, r, changes)
 
         while (nxt := retire.next_step(r)) is not None:
             try:
@@ -195,7 +195,7 @@ class Retirer:
             except (FactoryError, OperateError) as exc:
                 status, detail = "failed", str(exc)
             except Exception as exc:  # noqa: BLE001 - recorded on the step; the next call continues there
-                status, detail = "failed", f"{type(exc).__name__}: {exc}"
+                status, detail = "failed", evidence.seal_reason(exc)
             retire.mark(r, nxt.id, status, detail, r.finished_at or _now())
             product = self._save(product, r)
             self._log(product, status != "failed", detail, by, {"step": nxt.id, "title": nxt.title, "status": status})
@@ -317,7 +317,7 @@ class Retirer:
             raise OperateError(f"{res.summary}. {res.detail}".strip())
         return "done", res.summary
 
-    def _seal(self, product: Product, r: Retirement, changes: list[Change]) -> str:
+    async def _seal(self, product: Product, r: Retirement, changes: list[Change]) -> str:
         """Write the decommission record and seal its folder; returns what was sealed."""
         folder = self.folder(product)
         folder.mkdir(parents=True, exist_ok=True)
@@ -347,8 +347,10 @@ class Retirer:
         facts = retire.record(product, steps_done, changes, ev, export, now)
         history = self.history(product)
 
+        updates: dict[str, bytes] = {}
+
         def dump(name: str, doc: Any) -> None:
-            (folder / name).write_text(json.dumps(doc, indent=2, sort_keys=True, default=str) + "\n")
+            updates[name] = (json.dumps(doc, indent=2, sort_keys=True, default=str) + "\n").encode()
 
         dump(RECORD, facts)
         dump("history.json", [e.model_dump(mode="json") for e in history.entries])
@@ -361,13 +363,11 @@ class Retirer:
             folder,
             {"decommission": retire.SCHEMA, "product": product.id, "retired_by": r.requested_by},
             now,
+            updates,
         )
-        # signed before it is written (ADR-0054): a signer that can't sign holds the step here, nothing half-sealed
-        signer = signing.signer_for(data_dir)
-        signature = signer.sign(evidence.render_manifest(manifest))
-        r.record_sha256 = evidence.write_manifest(folder, manifest)
-        (folder / evidence.SIGNATURE).write_text(signature)
-        r.record_signed_by = signing.fingerprint(signer.public_blob())
+        body, signature, signed_by = await evidence.sign_snapshot(data_dir, manifest)
+        r.record_sha256 = evidence.publish_snapshot(folder, updates, manifest, body, signature)
+        r.record_signed_by = signed_by
         r.finished_at = now  # the moment the record states
         intact = sum(1 for v in ev.values() if v["intact"])
         return (

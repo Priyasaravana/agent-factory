@@ -689,6 +689,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
+  PR #226 stages the entire evidence update before publication and verifies the returned signature.
   🟡 **Customer KMS signing built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
   proposed; licence feature `kms`): the core and `scripts/verify-evidence.py` check ECDSA P-256 and RSA (SHA-2) SSHSIG
   besides ed25519; the licensed signer (`licensed/…/kms`) signs with a key in AWS KMS, Google Cloud KMS or Azure Key

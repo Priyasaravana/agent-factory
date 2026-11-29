@@ -1305,15 +1305,14 @@ def list_attention(f: Factory, product_id: str | None = None, include_optional: 
         if not changes:
             continue
         latest = max(changes, key=lambda c: c.iteration)
-        # the latest change, and any earlier one whose pull request has red CI to fix or feedback to answer (J3)
-        earlier = [c for c in changes if c.id != latest.id and c.pr_url and c.pull_request]
+        # Earlier changes can still need a PR action or a failed evidence seal retried.
+        problems = evidence.seal_problems(f.store, [c.id for c in changes])
+        earlier = [c for c in changes if c.id != latest.id and ((c.pr_url and c.pull_request) or c.id in problems)]
         for change in [latest, *earlier]:
             offer, said = _ci_fix(f, change), _feedback(f, change)
-            if change is not latest and not (offer and offer.offer) and not (said and said.offer):
-                continue
-            problem = evidence.seal_problem(f.store, change.id) if change is latest else None
+            problem = problems.get(change.id)
             for a in pending_actions(product, change, _since_state(f, change), offer, said, seal_problem=problem):
-                if change is not latest and a.kind not in ("fix_ci", "address_feedback"):
+                if change is not latest and a.kind not in ("fix_ci", "address_feedback", "reseal"):
                     continue
                 if a.blocking or include_optional:
                     items.append(
