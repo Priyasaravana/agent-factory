@@ -191,6 +191,8 @@ def verify_export(
     record: Path | None = None,
     through: int | None = None,
     end: dict[str, Any] | None = None,
+    *,
+    from_seq: int | None = None,
 ) -> tuple[bool, str]:
     """Check what a SIEM received (pure over the lines and the files it names).
 
@@ -198,6 +200,7 @@ def verify_export(
     by one. A destination may start mid-chain (delivery turned on later) unless `from_genesis`. Delivery is at least
     once, so an identical repeat is skipped and counted; a different line with a seen `seq` fails.
 
+    Use `from_seq` to require an explicit start for a destination that began mid-chain.
     Completeness needs an expected end. `through`: the export must reach that seq. `end`: a checkpoint (`seq`,
     `sha256`) taken before exporting; the export must reach its seq and that line must hash to it. `record`: the
     factory's audit folder, which must be readable and intact; every line received must be in it, identical, and
@@ -212,16 +215,25 @@ def verify_export(
         want = max(known)
     if end and through is not None and through != end["seq"]:
         return False, f"--through {through} and the checkpoint's seq {end['seq']} disagree"
+    if want is not None and want < 1:
+        return False, "the expected end must be a positive sequence number"
+    if from_seq is not None and (from_seq < 1 or (from_genesis and from_seq != 1)):
+        return False, "--from-seq must be positive and must be 1 with --from-genesis"
+    start = 1 if from_genesis else from_seq
+    if start is not None and want is not None and start > want:
+        return False, f"the expected start seq {start} is after the expected end seq {want}"
     seen: dict[int, str] = {}
     prev: str | None = GENESIS if from_genesis else None
-    seq: int | None = 0 if from_genesis else None
+    seq: int | None = start - 1 if start is not None else None
     first, repeats, n = None, 0, 0
     for i, raw in enumerate(raw_lines, 1):
         line = audit_line(raw)
         if line is None:
             continue
         doc = json.loads(line)
-        s = int(doc["seq"])
+        s = doc["seq"]
+        if type(s) is not int or s < 1:
+            return False, f"line {i}: invalid audit sequence number"
         if s in seen:
             if seen[s] != line:
                 return False, f"line {i}: seq {s} arrived twice with different content"
@@ -240,14 +252,21 @@ def verify_export(
         seen[s], prev, seq, n = line, _digest(line), s, n + 1
     if not n:
         return False, "no audit lines found"
-    assert seq is not None
+    assert first is not None and seq is not None
     if want is not None:
+        if want < first:
+            return False, f"the export starts at seq {first}: expected end seq {want} is missing"
         if seq < want:
             return False, f"the export ends at seq {seq}: seq {seq + 1}..{want} never arrived"
         if end and _digest(seen[want]) != end["sha256"]:
             return False, f"seq {want} does not match the checkpoint"
     tail = f", {repeats} repeat(s) skipped" if repeats else ""
-    scope = f", complete through seq {want}" if want is not None else ", completeness not checked (no expected end)"
+    if want is None:
+        scope = ", completeness not checked (no expected end)"
+    elif start is None:
+        scope = f", reaches expected end seq {want}; start not checked"
+    else:
+        scope = f", complete for expected range {start}..{want}"
     return True, f"{n} event(s), seq {first}..{seq}, chain intact{scope}{tail}"
 
 
@@ -257,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("verify", help="check an export from a SIEM (NDJSON, HEC events or syslog lines)")
     v.add_argument("files", nargs="*", help="exported files; none: standard input")
     v.add_argument("--from-genesis", action="store_true", help="the export must start at the first event")
+    v.add_argument("--from-seq", type=int, help="the first expected seq for a destination that starts mid-chain")
     v.add_argument("--record", type=Path, help="the factory's audit folder: every line must be in it, identical")
     v.add_argument("--through", type=int, help="the export must reach this seq")
     v.add_argument("--checkpoint", type=Path, help="a checkpoint taken before exporting: the range it must cover")
@@ -271,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         except RecordError as exc:
             print(f"FAILED: {exc}")
             return 1
-        ok, why = verify_export(lines, args.from_genesis, args.record, args.through, end)
+        ok, why = verify_export(lines, args.from_genesis, args.record, args.through, end, from_seq=args.from_seq)
     elif args.cmd == "verify-record":
         ok, why = verify_chain(default_dir())
     elif args.cmd == "checkpoint":

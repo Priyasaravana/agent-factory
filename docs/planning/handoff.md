@@ -20,7 +20,8 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   change), auto continuations carry `requested_by_uid`; `is_person` denies a bound record to a caller without an
   id; HEC needs an integer `code` 0 (`delivery.hec_accepted`); transports declare `acknowledged`, status
   `guarantee` (syslog: best effort, `sent`), `AGENT_FACTORY_SIEM_REQUIRE_ACK`; `verify` needs a trusted record
-  and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Not done: HEC indexer acknowledgement.
+  and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
+  an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
 - **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
   first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),

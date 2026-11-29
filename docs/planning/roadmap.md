@@ -692,11 +692,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   🟡 **Part 2, SIEM delivery and the account uid, built 2026-11-28 on `feat/siem-export`**
   ([ADR-0053](../adr/0053-siem-delivery.md), proposed): the audit file is the record and the queue; per destination a
   cursor and a forwarder thread ship the lines byte for byte to an HTTPS collector (NDJSON or Splunk HEC) or syslog
-  over TLS (RFC 5424/5425), at least once, in order, retried with capped backoff, the licence asked before every
-  batch, one process per destination; `agent-factory-siem verify` checks an export's chain at the destination;
+  over TLS (RFC 5424/5425), in order with capped retry backoff. HTTPS acknowledges acceptance and syslog reports
+  best-effort sends. The licence is checked before every batch, with one process per destination.
+  `agent-factory-siem verify` checks an export's chain and verifies completeness for an explicit sequence range;
   delivery state, counts and lag on Settings → Edition (`audit_sink.status()`, `GET /api/edition` `audit`). The uid:
   `X-Auth-Uid` from auth through nginx, honoured only with the proof; `Product.created_by_uid`,
-  `Change.requested_by_uid`, risk holds and audit events; steering by id when both are known (`identity.is_person`).
+  `Change.requested_by_uid`, risk holds and audit events. A UID-bound creator record requires a matching caller UID.
   **Left:** the live check with a real collector (Saravana); the owner's id (named by name); SAML, customer KMS
   signing and the compliance pack.
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his

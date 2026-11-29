@@ -22,12 +22,14 @@ engine's ownership records before one sign-in serves several factories.
 2. **Lines are sent byte for byte**, so the chain (`prev` is the SHA-256 of the line before, `seq` goes up by one)
    can be checked where they land. `agent-factory-siem verify` reads an export (NDJSON lines, Splunk HEC events whose
    `event` is the line as a string, or RFC 5424 messages whose MSG is the line) and checks order and links. A
-   destination may start mid-chain (delivery turned on later) unless `--from-genesis`. **Completeness needs an
-   expected end:** `--through SEQ`, or `--checkpoint FILE` (from `agent-factory-siem checkpoint`, taken before the
+   destination may start mid-chain (delivery turned on later). **Completeness needs both bounds.** Set the start
+   with `--from-genesis` or `--from-seq SEQ` for mid-chain delivery. Set the end with `--through SEQ`,
+   `--checkpoint FILE` (from `agent-factory-siem checkpoint`, taken before the
    export: the last seq and its SHA-256, so a live record can go on growing), or `--record` alone (the record's last
    event). `--record` must be a readable, intact, non-empty audit folder, and every line received must be in it and
    identical: a line it doesn't hold fails, as does an export that stops short of the expected end. Without any of
-   the three the verifier checks only the chain of what arrived and says completeness was not checked.
+   the three the verifier checks only the chain of what arrived. Without a start it reports whether the expected
+   end was reached and says the start was unchecked.
 3. **Never out of order; at least once where the receiver acknowledges.** A cursor moves only after the transport's
    step for a batch succeeded, and the status names what that proves (`guarantee`):
    - `acknowledged` (https): 2xx and, for HEC, a JSON object whose `code` is the integer 0. An empty, malformed or
@@ -74,15 +76,16 @@ engine's ownership records before one sign-in serves several factories.
    an admin names is still a name (the engine can't resolve a name to an id without the auth service).
 
 ## Consequences
-- An install can send its audit log straight to Splunk, Elastic, Sentinel or a syslog server, and anyone holding the
-  export can prove it complete and unedited from any point on.
+- An install can send its audit log to Splunk, an HTTPS collector in front of Elastic or Sentinel, or a syslog
+  server. An operator can verify a specified sequence range against the trusted record or a trusted checkpoint.
 - Delivery adds no dependency beyond the standard library and what core ships (`cryptography` only in tests).
 - At-least-once means a SIEM may hold duplicates after an outage; they carry the same `seq` and are easy to dedupe.
 - Syslog has no acknowledgement: a server that accepts the TCP stream and then loses data can't be detected by the
   factory. The status shows it as best effort, `REQUIRE_ACK` refuses it, and the verifier with a checkpoint is how
   to find out. HTTPS is the recommended transport.
 - Operators reconcile missing events by running `agent-factory-siem checkpoint` before an export window and
-  `verify --record <audit> --checkpoint <file>` on the export: a short export names the missing seq range, which can
+  `verify --from-genesis --record <audit> --checkpoint <file>` on the export. For a mid-chain export, supply the
+  expected start with `--from-seq`. A short export names the missing seq range, which can
   be re-sent by resetting that destination's cursor. Audit lines carry account ids and product activity: treat them
   as confidential, and record approved collector destinations, their residency and retention with the install.
 - Not done here: Sentinel's Logs Ingestion API (needs short-lived Entra tokens; use an HTTP collector in front), the
@@ -98,5 +101,5 @@ Mapped to [practices.md](../practices.md) and the [threat model](../security/thr
 | §7 Security: fail closed | https only, certificates verified, no redirects; an unusable setting refuses delivery instead of sending in the clear. |
 | §7 Security: authorization | The engine records the account id beside the name, so rights follow the account, not a name that could be reused. |
 | §7 Quality pillars: reliability | Delivery is out of band: a SIEM outage is retried with backoff and never stops a change; nothing is dropped, the record is the queue. A cursor moves only on an explicit acceptance, and a transport without one is shown as best effort. |
-| §7 Security: audit completeness | Completeness is proved only against a trusted record and an expected end (checkpoint or seq), never inferred from what arrived. |
+| §7 Security: audit completeness | The verifier checks an explicit start and end. Use the trusted record or a trusted checkpoint to compare received data with the source. |
 | §7 Quality pillars: operability | Each destination's state, delivered and failed counts and lag are shown on Settings → Edition. |

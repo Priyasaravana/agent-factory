@@ -77,7 +77,7 @@ def test_the_record_is_delivered_byte_for_byte_and_verifies_at_the_destination(t
     assert sink.lines == _file_lines(tmp_path), "the lines themselves, so prev still hashes"
     assert siem.verify_export(sink.lines, from_genesis=True, record=tmp_path) == (
         True,
-        "5 event(s), seq 1..5, chain intact, complete through seq 5",
+        "5 event(s), seq 1..5, chain intact, complete for expected range 1..5",
     )
     st = fw.status()
     assert (st["state"], st["delivered"], st["lag"], st["failures"]) == ("up to date", 5, 0, 0)
@@ -247,6 +247,21 @@ def test_a_checkpoint_bounds_a_live_record(tmp_path):
     assert not ok and "never arrived" in why
     assert not siem.verify_export(exported, end={**cp, "sha256": "0" * 64})[0], "the end line must match"
     assert "never arrived" in siem.verify_export(exported[:2], through=3)[1], "--through alone, no record"
+
+
+def test_the_export_must_cover_the_expected_start_and_end(tmp_path):
+    _record(tmp_path, 2)
+    cp = siem.checkpoint(tmp_path)
+    _record(tmp_path, 2)
+    lines = _file_lines(tmp_path)
+
+    assert siem.verify_export(lines[1:], end=cp, from_seq=2)[0]
+    assert "expected end seq 2 is missing" in siem.verify_export(lines[2:], end=cp)[1]
+    assert "expected end seq 2 is missing" in siem.verify_export(lines[2:], through=2)[1]
+    assert not siem.verify_export(lines[1:], through=4, from_seq=1)[0]
+    assert not siem.verify_export(lines, through=0)[0]
+    assert "start not checked" in siem.verify_export(lines[1:], through=4)[1]
+    assert "complete for expected range 2..4" in siem.verify_export(lines[1:], through=4, from_seq=2)[1]
 
 
 def test_the_verifier_reads_hec_events_and_syslog_messages(tmp_path):
