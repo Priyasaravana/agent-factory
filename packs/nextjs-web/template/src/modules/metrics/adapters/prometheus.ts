@@ -23,9 +23,22 @@ export function prometheusMetrics(registry: Registry = processRegistry()): Metri
       labelNames: ["route", "status"] as const,
       registers: [registry],
     });
+  const redactionFailures =
+    (registry.getSingleMetric("telemetry_redaction_failures_total") as
+      Counter<"signal"> | undefined) ??
+    new Counter({
+      name: "telemetry_redaction_failures_total",
+      help: "Telemetry records dropped because redaction failed or met a value it could not vet",
+      labelNames: ["signal"] as const,
+      registers: [registry],
+    });
+  for (const signal of ["logs", "traces"] as const) redactionFailures.inc({ signal }, 0);
   return {
     count(route, status) {
       requests.inc({ route, status: String(status) });
+    },
+    redactionFailed(signal) {
+      redactionFailures.inc({ signal });
     },
     async scrape() {
       return { body: await registry.metrics(), contentType: registry.contentType };

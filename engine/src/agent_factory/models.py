@@ -173,6 +173,9 @@ class Product(BaseModel):
     repo_ref: str | None = None  # an existing repo's branch (ADR-0031)
     repo_source: str | None = None  # the repository source that reaches it (ADR-0047); None: chosen at next use
     created_by: str | None = None
+    # the creator's immutable account id (ADR-0052, `X-Auth-Uid`): when both it and the caller's are known, the id
+    # decides who the creator is (`identity.is_person`), never the name. None on products from before it was recorded.
+    created_by_uid: str | None = None
     # the named owner, accountable for incidents, upkeep and retirement (master plan principle 7, §3J);
     # None: its creator. An admin can reassign it.
     owner: str | None = None
@@ -320,6 +323,7 @@ class Change(BaseModel):
     kind: ChangeKind = ChangeKind.new
     source: ChangeSource = ChangeSource.ui
     requested_by: str | None = None
+    requested_by_uid: str | None = None  # the requester's immutable account id (ADR-0052), when known
     attempts: dict[str, int] = Field(default_factory=dict)
     loops: int = 0
     change_request: str | None = None  # what was asked for this iteration (feedback, bug report, upkeep)
@@ -561,7 +565,8 @@ class RiskHold(BaseModel):
     station: str
     since: datetime
     findings: int
-    requested_by: str | None = None  # who asked for the change (the product's creator)
+    requested_by: str | None = None  # who asked for the change (`Change.requested_by`)
+    requested_by_uid: str | None = None  # their immutable account id (ADR-0052), when known
 
 
 class RiskApproval(BaseModel):
@@ -1078,6 +1083,25 @@ class ExtensionView(BaseModel):
     points: list[str] = Field(default_factory=list)
 
 
+class AuditDeliveryView(BaseModel):
+    """Where the audit log goes and how delivery stands (ADR-0053): never a credential or event content."""
+
+    sink: str
+    destination: str = ""
+    transport: str = ""  # file | https | syslog
+    # acknowledged: the receiver accepted each batch (https) | best effort: written, no receipt (syslog)
+    guarantee: str = ""
+    # writing | up to date | delivering | sent | sending | behind | failing | paused | elsewhere | unknown
+    # (`sent` / `sending`: a best-effort destination, where "up to date" can't be claimed)
+    state: str = ""
+    detail: str = ""
+    delivered: int | None = None
+    failures: int | None = None
+    lag: int | None = None  # events in the record the destination hasn't taken yet (acknowledged, or written)
+    last_seq: int | None = None
+    last_ok_at: str | None = None
+
+
 class EditionView(BaseModel):
     """Which edition is running (core or enterprise), what its licence says, and which extensions loaded.
     Never any key material: the licence's holder, features and expiry only."""
@@ -1086,6 +1110,7 @@ class EditionView(BaseModel):
     licence: dict[str, Any] | None = None
     extensions: list[ExtensionView] = Field(default_factory=list)
     ui_slots: dict[str, str] = Field(default_factory=dict)
+    audit: list[AuditDeliveryView] = Field(default_factory=list)  # audit export rows (ADR-0053); empty in core
 
 
 class EvalCaseResult(BaseModel):

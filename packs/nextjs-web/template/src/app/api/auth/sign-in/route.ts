@@ -58,6 +58,6 @@ export async function POST(request: Request): Promise<Response> {
       `/sign-in?error=1&next=${encodeURIComponent(next)}`,
     );
   }
-  logger.info({ route: ROUTE, user: session.user.id }, "signed in");
+  logger.info({ route: ROUTE }, "signed in");
   return reply(200, { user: session.user }, next, sessionCookie(session, request));
 }

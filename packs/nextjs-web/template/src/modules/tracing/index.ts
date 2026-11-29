@@ -6,7 +6,7 @@ import type { Tracing } from "./port";
 
 export type { Tracing } from "./port";
 
-/** The adapter `tracing` names in src/modules/config.ts (otel when a collector is configured). */
+/** The adapter `tracing` names in src/modules/config.ts (otel by default). */
 export function createTracing(adapter = moduleConfig().tracing): Tracing {
   return adapter === "otel" ? otelTracing() : noTracing();
 }

@@ -50,7 +50,74 @@ make restore BACKUP=backups/agent-factory-<ts>.tar.age   # stops the factory, ke
   never applies a release over a newer live one (ADR-0049 §4).
 - **Changes are safe across upgrades.** Each change is pinned to a workflow version and its pinned skills. Interrupted changes are marked on restart and resumed by a person.
 
+## Verify telemetry O1–O3
+
+Use a test stack and a disposable collector that prints only to its own logs. Start the stack and
+check the factory log contract and gateway before enabling export.
+
+```bash
+docker compose logs --no-log-prefix factory --since 2m | jq -c .
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/metrics
+```
+
+Expect JSON log lines and HTTP 401. Create an API token in Account → API tokens. With that token,
+the same endpoint should return HTTP 200 and Prometheus exposition containing
+`agent_factory_changes` and `telemetry_redaction_failures_total`.
+
+Save the following as `telemetry-smoke.yaml` in a temporary directory. The debug exporter prints
+the resource attributes, span relationships and individual log records needed for the checks.
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  debug:
+    verbosity: detailed
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [debug]
+    traces:
+      receivers: [otlp]
+      exporters: [debug]
+```
+
+Run the collector on the test stack's Compose network and leave port 4318 private to that network.
+Set `collector_config` to the absolute path of the temporary config.
+
+```bash
+docker run -d --name factory-telemetry-smoke --network agent-factory_default \
+  --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --mount "type=bind,src=${collector_config},dst=/etc/otelcol/config.yaml,readonly" \
+  otel/opentelemetry-collector:0.147.0@sha256:b66294ff3a9eadc446ec4d0e78b6f4980c2a85b0ccc27f2cdc4641bd0fe401a7
+```
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://factory-telemetry-smoke:4318` and
+`AGENT_FACTORY_LOGS_INGEST=otlp` in the test stack's `.env`, then recreate the factory with
+`docker compose up -d factory`. Exclude this service from any existing stdout collector for the
+test. Configure the backend to ingest the records from one path.
+
+1. Start a small change that pauses for approval. Restart the factory, approve the change and let
+   it finish. Inspect `docker logs factory-telemetry-smoke` for the same factory ID and service
+   version on logs and spans. Find one parentless change span, with execution attempts beneath it
+   and station, agent and tool spans linked to their respective parents.
+2. Verify the downloaded evidence bundle. Compare `manifest.json` → `telemetry.trace_id` with the
+   collector trace and the factory log line whose body is `change execution started`.
+3. Switch to `AGENT_FACTORY_LOGS_INGEST=cluster-agent`, recreate the factory and start another
+   change. The collector should receive traces and zero OTLP log records for that change.
+   Its stdout execution log should still carry the matching trace ID.
+4. Run one product from each pack in stdout mode. Exercise a route that emits an app log and
+   check that it has valid trace and span IDs. For the baseline Next.js app, `/api/readyz` emits a
+   warning when the configured test database is unreachable.
+5. Restore the test stack's original `.env`, recreate the factory, and remove the disposable
+   collector with `docker rm -f factory-telemetry-smoke`.
+
 ## Version notes
+- **Logs, metrics and traces on open standards (telemetry O1–O3, 2026-11-28).** No reset, nothing required. The factory's log lines are now JSON on the log contract (`engine/src/agent_factory/schemas/telemetry/log-record.v1.json`, the OpenTelemetry log data model: `timestamp`, `severity_text`, `body`, `trace_id`, `resource`, `attributes`), so a script that greps the old text lines needs updating (`docker compose logs --no-log-prefix factory | jq -r .body`). `GET /api/metrics` serves the factory's own Prometheus metrics to a signed-in caller (scrape it with an API token). Traces (change → station → agent call → tool call, `gen_ai.*`) are exported only when you set `OTEL_EXPORTER_OTLP_ENDPOINT` on the factory; logs also go over OTLP only with `AGENT_FACTORY_LOGS_INGEST=otlp` (the default, `cluster-agent`, keeps them on stdout only). Everything exported passes the redaction boundary first. New products are built from **fastapi-service 1.3.0** and **nextjs-web 1.7.0**, whose logs follow the same contract (`TELEMETRY_LOGS_INGEST` in the app); products built before keep their old log format until a change moves them on. Each sealed evidence manifest now names the change's `telemetry.trace_id`.
 - **Tokens as files, and GitHub App tokens (S-06, 2026-11-25).** Tokens no longer need to sit in `.env`: `env://NAME` also reads the file `NAME_FILE` names, and compose mounts `.secrets/` read-only at `/run/secrets` in the factory. Your current `NAME=<value>` lines keep working. To move them: `make secrets-files` (it writes `.secrets/<name>` files, 0600, puts `NAME_FILE=/run/secrets/<name>` in `.env`, and keeps the old `.env` in `backups/`; on Linux also `sudo chown -R 10001 .secrets`), then `make upgrade`, check publishing and a PR still work, and delete the backup. Better still, a GitHub App: see `.env.example` ("GitHub App instead of long-lived tokens").
 - **Images by digest, overrides included (S-07, 2026-11-25).** Every image compose pulls must now be pinned by digest, and `make up`, `make up-live`, `make upgrade` and `scripts/restore.sh` check that first (`scripts/pin-images.py --check-compose`, with your `.env` applied). `LITELLM_IMAGE` is retired: if your `.env` sets it, the check stops and says so. Set `LITELLM_REPO` (repository and tag) and `LITELLM_DIGEST` (`sha256:…`) instead, or remove it to use the pinned default. The images rebuild from pinned bases, and dind and postgres are recreated once.
 - **Your config edits move to `config.local.yaml` (phase B, 2026-11-25).** `.agent-factory/config.yaml` is now only the shipped default; an install's own settings go in the gitignored `.agent-factory/config.local.yaml`, merged over it at start (mappings key by key, lists and values replaced; the factory's log names each setting it took from there). It is never built into an image: compose mounts `.agent-factory/` read-only, so an edit takes effect with `docker compose restart factory`. `make upgrade` now **refuses while `config.yaml` has local edits, staged or not**, so pulls stop colliding with them. Once, before upgrading: `make config-split` writes your edits as the override and proves the default plus the override loads exactly as your edited file; read it, then `git checkout -- .agent-factory/config.yaml` and `make upgrade`. If your file removed a setting the default has, it stops and names it (an override can't remove a key: set the value you want instead). See `.agent-factory/config.local.example.yaml`.

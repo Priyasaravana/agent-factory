@@ -666,6 +666,17 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   then a live validation (O7, Saravana). Every signal carries a trusted factory and
   product id, readback is isolated by the backend, and readback never touches objects the factory doesn't own.
   About 20.5 h of AI build and 6 h of checks (revised for the two reviews of #218).
+  🟡 **O1–O3 built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
+  2026-11-28): the log contract `schemas/telemetry/log-record.v1.json` (copies in both packs' `telemetry/`, kept identical
+  by `tests/test_log_contract.py`); the engine's `telemetry/` package (`logs` on the contract with the OTLP logs bridge
+  and `AGENT_FACTORY_LOGS_INGEST`, `metrics` at `GET /api/metrics`, `traces` change → station → agent call → tool call
+  with `gen_ai.*` and one trace per change, `redact` the boundary with allow-lists and fail-closed drops counted on
+  `telemetry_redaction_failures_total`); the factory id in the store's meta; the trace id in the evidence manifest;
+  fastapi-service 1.3.0 and nextjs-web 1.7.0 on the contract with trace context, the bridge (`TELEMETRY_LOGS_INGEST`)
+  and the boundary for logs and spans. The PR #224 review follow-up adds fail-closed exporter diagnostics,
+  finite metric labels, post-validation station outcomes and persistent trace parentage. The Mac acceptance
+  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. **Next:** O4 (collector modes and engine-owned
+  egress), O5, O6; then O7 live (Saravana).
 - **Done when:** the core image builds and passes CI without `licensed/`; the enterprise image loads an extension
   with a valid key and refuses it with an invalid one; O7's live validation passes (a log line's trace id matches
   the evidence manifest, Test connection reaches "Verified at destination" and names the backend hop when it fails,
@@ -689,6 +700,17 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
+  🟡 **Part 2, SIEM delivery and the account uid, built 2026-11-28 on `feat/siem-export`**
+  ([ADR-0053](../adr/0053-siem-delivery.md), proposed): the audit file is the record and the queue; per destination a
+  cursor and a forwarder thread ship the lines byte for byte to an HTTPS collector (NDJSON or Splunk HEC) or syslog
+  over TLS (RFC 5424/5425), in order with capped retry backoff. HTTPS acknowledges acceptance and syslog reports
+  best-effort sends. The licence is checked before every batch, with one process per destination.
+  `agent-factory-siem verify` checks an export's chain and verifies completeness for an explicit sequence range;
+  delivery state, counts and lag on Settings → Edition (`audit_sink.status()`, `GET /api/edition` `audit`). The uid:
+  `X-Auth-Uid` from auth through nginx, honoured only with the proof; `Product.created_by_uid`,
+  `Change.requested_by_uid`, risk holds and audit events. A UID-bound creator record requires a matching caller UID.
+  **Left:** the live check with a real collector (Saravana); the owner's id (named by name); SAML, customer KMS
+  signing and the compliance pack.
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the
@@ -837,6 +859,18 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
+- **The factory beside a company's estate** (added 2026-11-27, research only, kept for reference): environments
+  (dev/test/stage/prod with different tools each), short-lived minted credentials, stations owned by teams or an
+  accountable person, product visibility by team, audit and encryption, and the factory never a single point of failure,
+  compared with Argo CD, Flux, Kargo, Humanitec, Harness, Spacelift, Backstage, Port and GitHub/GitLab environments, in
+  [plans/enterprise-integration.md](plans/enterprise-integration.md). Proposes cheap commitments before v0.1.0 (three
+  ADRs, three AGENTS.md invariants, audit fields in O1, a factory-off check in the rehearsal), phase T slices 1–2
+  widened, and two new phases after it (P environments and promotion, R continuity and runners). **Placement and the
+  eight decisions are Saravana's call.**
+- **Stack packs breadth** (added 2026-11-27, discussion of 2026-11-26, kept for reference): packs stay as the proof
+  layer; three tiers (certified, factory-drafted with a person publishing, best effort for team repos), a pack
+  authoring guide and `pack check` as the open-source lever, in [plans/stack-packs-breadth.md](plans/stack-packs-breadth.md).
+  **Which stacks and when are Saravana's call.**
 - **User experience and journeys** (added 2026-11-22, review only, nothing run; revised after the PR #192 review):
   six people walked step by step through main `70d3282` (open-source adopter, engineering leader, product owner,
   station teams, business owner / executive, CISO), each finding labelled observed, code-confirmed or inferred, in

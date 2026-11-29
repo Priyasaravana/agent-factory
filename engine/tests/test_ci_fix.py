@@ -314,10 +314,14 @@ async def test_a_member_fixes_red_ci_on_the_same_pull_request(make_factory, tmp_
 
 async def test_an_autonomous_lane_fixes_by_itself_once_per_commit(make_factory, tmp_path, monkeypatch):
     f, ex, host, change, _ = await _red_pr(make_factory, tmp_path, monkeypatch, lane="autonomous")
+    change = f.store.get_change(change.id)
+    change.requested_by_uid = "d" * 32  # the original requester's account id goes with the fix
+    f.store.save_change(change)
     w = f.manager.pr_watcher
     await w.refresh(change.id, "poll")
     fixes = f.manager.continuations(change)
     assert len(fixes) == 1 and fixes[0].continues.auto and fixes[0].requested_by == change.requested_by
+    assert fixes[0].requested_by_uid == "d" * 32, "its risk hold stays bound to the requester's account"
     assert await wait_run(f, fixes[0].id) == ChangeStatus.awaiting_feedback
     # the fix didn't reach the host here: CI is still red on the same commit, and nothing loops
     await w.refresh(change.id, "poll")

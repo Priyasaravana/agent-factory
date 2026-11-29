@@ -2579,6 +2579,49 @@ export interface components {
             iteration: number;
         };
         /**
+         * AuditDeliveryView
+         * @description Where the audit log goes and how delivery stands (ADR-0053): never a credential or event content.
+         */
+        AuditDeliveryView: {
+            /** Sink */
+            sink: string;
+            /**
+             * Destination
+             * @default
+             */
+            destination: string;
+            /**
+             * Transport
+             * @default
+             */
+            transport: string;
+            /**
+             * Guarantee
+             * @default
+             */
+            guarantee: string;
+            /**
+             * State
+             * @default
+             */
+            state: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Delivered */
+            delivered?: number | null;
+            /** Failures */
+            failures?: number | null;
+            /** Lag */
+            lag?: number | null;
+            /** Last Seq */
+            last_seq?: number | null;
+            /** Last Ok At */
+            last_ok_at?: string | null;
+        };
+        /**
          * AvailabilityInput
          * @description Tighten the product's availability target: the share of health checks that must answer,
          *     and optionally the share of requests that may fail with a server error.
@@ -2742,6 +2785,8 @@ export interface components {
             source: components["schemas"]["ChangeSource"];
             /** Requested By */
             requested_by?: string | null;
+            /** Requested By Uid */
+            requested_by_uid?: string | null;
             /** Attempts */
             attempts?: {
                 [key: string]: number;
@@ -3483,6 +3528,8 @@ export interface components {
             ui_slots?: {
                 [key: string]: string;
             };
+            /** Audit */
+            audit?: components["schemas"]["AuditDeliveryView"][];
         };
         /**
          * EntryArtifactView
@@ -4945,6 +4992,8 @@ export interface components {
             repo_source?: string | null;
             /** Created By */
             created_by?: string | null;
+            /** Created By Uid */
+            created_by_uid?: string | null;
             /** Owner */
             owner?: string | null;
             /** Archived At */
@@ -5632,6 +5681,8 @@ export interface components {
             findings: number;
             /** Requested By */
             requested_by?: string | null;
+            /** Requested By Uid */
+            requested_by_uid?: string | null;
         };
         /** RoadmapRowView */
         RoadmapRowView: {

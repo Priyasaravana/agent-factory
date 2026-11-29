@@ -18,8 +18,49 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   details" from the user menu and see the detail come back in place; with a live product, see "Users reach version N"
   and the timeline's versions, then repeat the drift drill and watch the incident appear on the timeline and in
   "What's next". Then run the rehearsal by hand (someone new, keyboard only, 320 px) and record it in the plan.
-- **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
-  first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
+- **Phase C, telemetry O1–O3, merged 2026-11-29 (#224)** (was `feat/telemetry-o1-o3`; built in parallel with phase D's branches,
+  decided by Saravana 2026-11-28; plan [plans/telemetry-standards.md](plans/telemetry-standards.md)). Code map:
+  `engine/src/agent_factory/schemas/telemetry/log-record.v1.json` (the contract; copies in
+  `packs/*/template/telemetry/`); `telemetry/redact.py` (allow-lists `SPAN_ATTRIBUTES`, `LOG_ATTRIBUTES`,
+  `RESOURCE_KEYS`; masks, `RedactionError`), `telemetry/logs.py` (`ContractFormatter`, `OtlpBridge`, `ingest_mode`,
+  `configure`, used by `agent-factory serve`), `telemetry/metrics.py` (`METRICS`, `GET /api/metrics`),
+  `telemetry/traces.py` (`build_provider`, `RedactingProcessor`, `RedactingSpanExporter`, `trace_id_for`,
+  `change_span` in `pipeline._execute` / `_retro` / `_suggest`, `station_span`, `AgentSpans` in `observe.AgentCall`),
+  `telemetry/__init__.py` (`factory_id` in meta, `start` in the app's lifespan); `evidence.seal` writes
+  `telemetry.trace_id`. Packs: fastapi-service 1.3.0 (`app/observability.py`), nextjs-web 1.7.0 (`src/lib/redact.ts`,
+  `modules/logging/adapters/pino.ts` and `otlp-bridge.ts`, `modules/tracing/adapters/otel.ts` and `redacting.ts`,
+  the metrics port's `redactionFailed`). Tests: `tests/test_log_contract.py`, `tests/test_factory_metrics.py`
+  (promtool when `PROMTOOL` or `promtool` is found; CI installs it), `tests/test_telemetry_redaction.py`
+  (`tests/fake_otlp.py`), and each pack's own tests. The PR #224 review follow-up checks the Python
+  emitter failure path, applies pack attribute allow-lists, initializes the bridge with the persisted factory
+  identity, bounds metric series, records the outcome after artifact validation and reuses one trace root
+  across resumes. The Next.js production server emitted a correlated readiness log with export off.
+  A dry-run factory CLI sent logs and spans to the pinned collector, and the trace ID matched stdout and
+  the signed evidence manifest. **Live check (Saravana):**
+  [verify telemetry O1–O3](../upgrading.md#verify-telemetry-o1o3).
+- **Phase D part 2, SIEM delivery and the account uid, merged 2026-11-29 (#223)** (was `feat/siem-export`;
+  [ADR-0053](../adr/0053-siem-delivery.md), proposed).
+  Code map: `licensed/…/siem/delivery.py` (`Forwarder`: cursor in `<audit>/.delivery/`, lock, `deliver_once`,
+  backoff, `status`; `HttpsTransport` ndjson | splunk-hec; `SyslogTlsTransport`; `pending`; `transports_from_env`),
+  `siem/__init__` (`Export` sink, `audit_line`, `verify_export`, CLI `agent-factory-siem verify|verify-record|status`),
+  `agent_factory_licensed._siem` (destinations from `.env`, `siem-delivery` loaded or refused with the reason);
+  core `extensions.Registry.audit_status`, `EditionView.audit` (`AuditDeliveryView`), `EditionCard` "Audit export".
+  uid: `factory_auth` `/auth/check` `X-Auth-Uid`; nginx `$auth_uid`; `identity.Identity.uid`, `UID_PATTERN`,
+  `is_person`; `Product.created_by_uid`, `Change.requested_by_uid`, `RiskHold.requested_by_uid`,
+  `pipeline._requester_uid`, `approve_risk(by_uid=)`, `actions._may_steer`. Tests: `licensed/tests/test_siem_delivery.py`
+  (real TLS servers for HTTPS and syslog), `engine/tests/test_identity.py`, `test_extensions.py`,
+  `test_least_privilege.py`, auth `test_auth.py` / `test_sso.py`. **Live check (Saravana):** in the PR.
+  Security review fixes (PR #223): risk holds name the change's requester (`approve_risk` checks the hold and the
+  change), auto continuations carry `requested_by_uid`; `is_person` denies a bound record to a caller without an
+  id; HEC needs an integer `code` 0 (`delivery.hec_accepted`); transports declare `acknowledged`, status
+  `guarantee` (syslog: best effort, `sent`), `AGENT_FACTORY_SIEM_REQUIRE_ACK`; `verify` needs a trusted record
+  and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
+  an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
+- **Merged since 2026-11-26:** phase C's open core seam (#220), phase D part 1, SSO with OIDC (#221), the reference
+  plans (#222), SIEM delivery with the account uid (#223) and telemetry O1–O3 (#224). Their live
+  checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
+  the entries below, kept for that.
+- **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),
   `store.py` (`users.source`, `sso_user`, `check_username` allows `@`); `licensed/…/sso/` (`oidc.py` provider and
   config, `jwt.py` ID token checks, `__init__` the auth entry point); `images/auth/Dockerfile` targets; compose
@@ -37,7 +78,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   account), and that Account → API tokens refuses an SSO account. Second review (2026-11-27): `retired_usernames`
   (`Store.delete_user`, `is_retired`; refused in `create_user` and `sso_user`; backfilled at start from the audit
   log's `deleted user` records), nginx `location = /auth/sso`.
-- **Phase C, the open core seam, in review on `feat/open-core-seam`** ([ADR-0051](../adr/0051-open-core-seam.md),
+- **Phase C, the open core seam, merged (#220)** (was `feat/open-core-seam`; [ADR-0051](../adr/0051-open-core-seam.md),
   proposed; split confirmed by Saravana 2026-11-26). Code map: root `LICENSE` (directory map + Apache-2.0);
   `licensed/` (own `LICENSE` draft, `NOTICE`, package `agent_factory_licensed`: `licence/` the offline key and
   `issuers.txt`, `siem/` the hash-chained audit file, `__init__` the one entry point; tests in `licensed/tests/`,
@@ -68,6 +109,13 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   Phase D gate of its own for the UI with a real operating-task rehearsal.
   Revised again 2026-11-27 for the tenant boundary: every read the UI makes is scoped to one factory by the server
   (Settings, Home, Insights, product, evidence and trace links), caches keyed to it, a two-factory test.
+- **Reference plans added 2026-11-27 (docs only, nothing decided):**
+  [plans/enterprise-integration.md](plans/enterprise-integration.md) (environments, minted credentials, teams and
+  visibility, audit, continuity; proposed phases P and R) and [plans/stack-packs-breadth.md](plans/stack-packs-breadth.md)
+  (three tiers of packs). Both are in the roadmap backlog; their questions are Saravana's call.
+  Revised 2026-11-28 for the review of #222: the best-effort pack tier stays FAILED or HELD without evidence, and
+  every environment the factory gates keeps a customer-controlled rollback path that never waits on the factory
+  (handoff's rollback environment, gitops' revert), with a real rollback in the factory-off drills.
 - **S-06 (#214, `security/s06-secret-files`)** (the last of phase A item 4). Code: `secret_refs.EnvBackend`
   (`NAME_FILE`), `GitHubAppBackend` (`github-app://`, JWT RS256 from the app's key file, cached in memory until ten
   minutes before expiry, no redirects), `scripts/secrets-to-files.py` / `make secrets-files`, the `.secrets` mount,
