@@ -347,6 +347,12 @@
   `evidence.sign_manifest` and checks with `evidence.verify(..., signed_by, trusted)`, never by hashes alone.
   `scripts/verify-evidence.py` is the verifier anyone can run: Python's standard library only (it must never import
   the factory), and it never trusts a key from inside the bundle. Tests in `tests/test_signing.py`.
+  Key types (ADR-0054): ed25519, ECDSA P-256 and RSA 2048+ with SHA-2 (never SHA-1, never another curve), so a key in a
+  customer KMS signs the same SSHSIG. A seal is **signed before anything of it is written**; a signer that can't sign
+  records `evidence_seal_failed` (error level), leaves the earlier seal untouched, and the change offers `reseal`
+  (`POST /api/changes/{id}/evidence/seal`). The KMS signer is licensed (`licensed/…/kms`, feature `kms`: AWS KMS, Cloud
+  KMS, Key Vault over plain HTTPS, only a digest sent, every reply checked before use, trust only the current key and
+  `AGENT_FACTORY_KMS_ALSO_TRUST`). Tests in `tests/test_kms_signing.py` and `licensed/tests/test_kms.py`.
 - Config (phase B): `.agent-factory/config.yaml` is the shipped default and stays free of an install's edits; those go
   in the gitignored `config.local.yaml` beside it, merged at start by `config.load_factory_config` (pure `config.merge`;
   read only when `Settings.factory_config_local` is set, so tests never see a developer's file). A new entry point

@@ -4,6 +4,17 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-26)
+- **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
+  [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
+  Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`
+  (`render_manifest`, sign-before-write in `seal`, `SEAL_FAILED`, `SealNotSigned`, `seal_problem`), `retirement.py`
+  (the decommission record signed before it is written), `ChangeManager.reseal`, action `reseal_change_evidence`,
+  `attention.pending_actions(seal_problem=…)` (`reseal`), `levels` (error), `EvidenceView.seal_problem`,
+  `EvidenceKeyView.kind/key_ref`, `cli evidence-key`, `EvidencePanel.tsx` (not sealed, Seal again, where the key is);
+  `scripts/verify-evidence.py` (the new key types). Licensed `kms/` (`__init__` the signer and settings, `sshsig`,
+  `http`, `aws` with SigV4 and web identity, `gcp`, `azure`, `env`), registered as feature `kms`. Tests:
+  `engine/tests/test_kms_signing.py`, `licensed/tests/test_kms.py`. **Live check (Saravana):** in the PR body (an AWS
+  KMS ECC_NIST_P256 key, or Cloud KMS EC_SIGN_P256_SHA256, or Key Vault EC P-256; licence with `kms`).
 - **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
   first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),
