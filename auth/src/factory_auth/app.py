@@ -16,6 +16,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 from urllib.parse import parse_qsl, quote
 
@@ -39,6 +40,17 @@ SSO_POST_MAX = 512 * 1024  # bytes of a form-posted callback (a SAML Response; A
 SSO_POSTED_TOTAL = 32 * 1024 * 1024  # bytes of posted callbacks held at once, all sources together
 # what the sign-in page may be told after a failed single sign-on: fixed codes, never the provider's text
 SSO_ERRORS = ("state", "provider", "denied", "account", "disabled", "invalid")
+
+
+@dataclass
+class PendingSignIn:
+    provider: str
+    data: dict
+    deadline: float
+    source: str
+    form_post: bool
+    form: dict[str, str] | None = None
+    form_bytes: int = 0
 
 
 @dataclass
@@ -202,12 +214,21 @@ def create_app(
     bootstrap(st, s)
     throttle = Throttle()
     reg = registry if registry is not None else extensions.load()
-    # state -> (provider id, the provider's data, deadline, source address); one process, so memory is enough:
-    # a restart only makes someone in the middle of signing in start again
-    pending: dict[str, tuple[str, dict, float, str]] = {}
-    # state -> the form an identity provider posted to the callback (SAML's HTTP-POST binding), held until this
-    # browser's same-site GET to the callback picks it up with its state cookie (ADR-0052 amendment 2)
-    posted: dict[str, dict[str, str]] = {}
+    # One auth process owns these short-lived requests. The lock covers sync routes and async POSTs.
+    pending: dict[str, PendingSignIn] = {}
+    pending_lock = Lock()
+    posted_bytes = 0
+
+    def remove_pending(state: str) -> PendingSignIn:
+        nonlocal posted_bytes
+        entry = pending.pop(state)
+        posted_bytes -= entry.form_bytes
+        return entry
+
+    def expire_pending(now: float) -> None:
+        for state in [state for state, entry in pending.items() if entry.deadline <= now]:
+            remove_pending(state)
+
     app = FastAPI(title="Factory auth", docs_url="/auth/docs", openapi_url="/auth/openapi.json", redoc_url=None)
     app.state.store = st
 
@@ -291,12 +312,12 @@ def create_app(
         st.audit(user.username, "signed in")
         return _view(user)
 
-    def start_session(response: Response, username: str) -> None:
-        sid = st.create_session(username, timedelta(hours=s.session_hours))
+    def start_session(response: Response, username: str, seconds: int) -> None:
+        sid = st.create_session(username, timedelta(seconds=seconds))
         response.set_cookie(
             COOKIE,
             sid,
-            max_age=s.session_hours * 3600,
+            max_age=seconds,
             httponly=True,
             samesite="lax",
             secure=s.cookie_secure,
@@ -307,12 +328,15 @@ def create_app(
     def redirect_uri(pid: str) -> str:
         return f"{s.public_url}/auth/sso/{pid}/callback"
 
-    def sso_failed(code: str, who: str | None, detail: str) -> RedirectResponse:
+    def sso_failed(code: str, who: str | None, detail: str, *, clear_state: bool = True) -> RedirectResponse:
         detail = _clean(detail)
         st.audit(who, f"single sign-on failed: {code}", detail or None)
         log.warning("single sign-on failed (%s): %s", code, detail)
         out = RedirectResponse(f"/login?sso_error={code}", status_code=303)
-        out.delete_cookie(SSO_STATE_COOKIE, path="/auth/sso")
+        if clear_state:
+            out.delete_cookie(SSO_STATE_COOKIE, path="/auth/sso")
+        out.headers["Cache-Control"] = "no-store"
+        out.headers["Referrer-Policy"] = "no-referrer"
         return out
 
     @app.get("/auth/sso")
@@ -337,19 +361,29 @@ def create_app(
         provider = reg.providers.get(pid)
         if provider is None or not s.public_url or not _available(provider):
             raise HTTPException(404, "no such sign-in provider")
-        now = time.monotonic()
-        for k in [k for k, v in pending.items() if v[2] < now]:
-            pending.pop(k, None)
-            posted.pop(k, None)
-        # nginx sets X-Forwarded-For to the client's address (it overwrites what the client sent)
+        # nginx overwrites X-Forwarded-For with the client's address.
         source = request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")
-        if sum(1 for v in pending.values() if v[3] == source) >= SSO_PENDING_PER_SOURCE:
-            raise HTTPException(429, "too many sign-ins started from here; finish one or wait a few minutes")
-        if len(pending) >= SSO_PENDING_MAX:
-            raise HTTPException(429, "too many sign-ins in progress; try again in a few minutes")
         state = secrets.token_urlsafe(32)
-        url, data = provider.start(redirect_uri(pid), state)
-        pending[state] = (pid, data, now + SSO_PENDING_SECONDS, source)
+        form_post = getattr(provider, "callback_binding", None) == "form"
+        with pending_lock:
+            now = time.monotonic()
+            expire_pending(now)
+            if sum(1 for entry in pending.values() if entry.source == source) >= SSO_PENDING_PER_SOURCE:
+                raise HTTPException(429, "too many sign-ins started from here; finish one or wait a few minutes")
+            if len(pending) >= SSO_PENDING_MAX:
+                raise HTTPException(429, "too many sign-ins in progress; try again in a few minutes")
+            pending[state] = PendingSignIn(pid, {}, now + SSO_PENDING_SECONDS, source, form_post)
+        try:
+            url, data = provider.start(redirect_uri(pid), state)
+        except Exception as exc:  # provider outages must produce a normal sign-in error
+            with pending_lock:
+                if state in pending:
+                    remove_pending(state)
+            return sso_failed("provider", None, f"{provider.id} could not start sign-in ({type(exc).__name__})")
+        with pending_lock:
+            if state not in pending:
+                return sso_failed("state", None, "the sign-in expired before the provider answered")
+            pending[state].data = data
         out = RedirectResponse(url, status_code=303)
         # binds the callback to this browser (login CSRF): Lax is sent on the provider's top-level redirect back
         out.set_cookie(
@@ -365,41 +399,65 @@ def create_app(
 
     @app.post("/auth/sso/{pid}/callback")
     async def sso_callback_posted(pid: str, request: Request) -> RedirectResponse:
-        """An identity provider's form post (SAML HTTP-POST binding). It arrives cross-site, so the browser leaves
-        the Lax state cookie off: nothing is decided here. The form is held against its state, only for a sign-in
-        this provider started and only once, and the browser is sent on to the same callback by GET, a top-level
-        navigation that carries the cookie; there the core checks the state as for any provider."""
-        body = await request.body()
-        if len(body) > SSO_POST_MAX:
-            return sso_failed("invalid", None, f"{pid}: the posted callback is too large")
-        if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
-            return sso_failed("invalid", None, f"{pid}: the posted callback is not a form")
+        """Hold a form callback for the browser that started the sign-in."""
+        nonlocal posted_bytes
+        if (
+            request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "application/x-www-form-urlencoded"
+        ):
+            return sso_failed("invalid", None, "posted callback must be a form", clear_state=False)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > SSO_POST_MAX:
+                return sso_failed("invalid", None, "posted callback is too large", clear_state=False)
+            body.extend(chunk)
         try:
-            form = dict(parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=20))
+            pairs = parse_qsl(body.decode("utf-8"), keep_blank_values=True, strict_parsing=True, max_num_fields=20)
+            form = dict(pairs)
+            if len(form) != len(pairs):
+                raise ValueError("duplicate fields")
         except ValueError:
-            return sso_failed("invalid", None, f"{pid}: the posted callback has too many fields")
-        state = form.get("RelayState") or form.get("state") or ""
-        entry = pending.get(state) if state else None
-        if entry is None or entry[0] != pid or state in posted:
-            return sso_failed("state", None, "posted callback: unknown, replayed or another provider's state")
-        if sum(len(k) + len(v) for f in posted.values() for k, v in f.items()) + len(body) > SSO_POSTED_TOTAL:
-            return sso_failed("provider", None, f"{pid}: too many posted sign-ins waiting")
-        posted[state] = form
-        return RedirectResponse(f"/auth/sso/{quote(pid)}/callback?state={quote(state)}", status_code=303)
+            return sso_failed("invalid", None, "posted callback has invalid fields", clear_state=False)
+        state = form.get("RelayState", "")
+        with pending_lock:
+            expire_pending(time.monotonic())
+            entry = pending.get(state)
+            if entry is None or entry.provider != pid or not entry.form_post or entry.form is not None:
+                return sso_failed("state", None, "no matching sign-in waiting for a form", clear_state=False)
+            if posted_bytes + len(body) > SSO_POSTED_TOTAL:
+                return sso_failed("provider", None, "too many posted sign-ins waiting", clear_state=False)
+            entry.form, entry.form_bytes = form, len(body)
+            posted_bytes += entry.form_bytes
+        return RedirectResponse(
+            f"/auth/sso/{quote(pid)}/callback",
+            status_code=303,
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
 
     @app.get("/auth/sso/{pid}/callback")
     def sso_callback(pid: str, request: Request) -> RedirectResponse:
         params = dict(request.query_params)
         state, cookie = params.get("state", ""), request.cookies.get(SSO_STATE_COOKIE, "")
-        form = posted.pop(state, None) if state else None
-        if form is not None:
-            params = {**form, "state": state}  # what the identity provider posted, nothing from the query
-        entry = pending.pop(state, None) if state else None
-        if not cookie or not hmac.compare_digest(state.encode(), cookie.encode()) or entry is None:
-            return sso_failed("state", None, "missing, unknown or replayed state, or another browser's")
-        got_pid, data, until, _source = entry
-        if got_pid != pid or until < time.monotonic():
-            return sso_failed("state", None, f"state for {got_pid}, used at {pid} or too late")
+        with pending_lock:
+            expire_pending(time.monotonic())
+            entry = pending.get(cookie) if cookie else None
+            valid = (
+                entry is not None
+                and entry.provider == pid
+                and (
+                    entry.form is not None and not params
+                    if entry.form_post
+                    else bool(state and hmac.compare_digest(state.encode(), cookie.encode()))
+                )
+            )
+            if entry is None or not valid:
+                return sso_failed(
+                    "state", None, "missing, unknown or replayed state, or another browser's", clear_state=False
+                )
+            entry = remove_pending(cookie)
+        if entry.form is not None:
+            params = {**entry.form, "state": cookie}
+        data = entry.data
         provider = reg.providers.get(pid)
         if provider is None or not _available(provider):
             return sso_failed("provider", None, f"{pid} is no longer available")
@@ -412,15 +470,22 @@ def create_app(
         except Exception as exc:
             log.exception("sign-in provider %s failed", provider.id)  # the registered id, not the URL's text
             return sso_failed("provider", None, f"{pid}: {type(exc).__name__}")
+        seconds = s.session_hours * 3600
+        if ident.session_expires_at is not None:
+            seconds = min(seconds, int(ident.session_expires_at - time.time()))
+            if seconds <= 0:
+                return sso_failed("invalid", None, "the provider session has expired")
         try:
             user = st.sso_user(pid, ident.issuer, ident.subject, ident.username, ident.role, ident.email)
         except AuthError as exc:
             return sso_failed("account", ident.username, str(exc))
         if user.disabled:
             return sso_failed("disabled", user.username, "account disabled")
-        out = RedirectResponse("/", status_code=303)
+        out = RedirectResponse(
+            "/", status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+        )
         out.delete_cookie(SSO_STATE_COOKIE, path="/auth/sso")
-        start_session(out, user.username)
+        start_session(out, user.username, seconds)
         st.audit(user.username, f"signed in with sso:{pid}", user.role)
         return out
 

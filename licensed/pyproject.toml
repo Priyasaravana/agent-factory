@@ -7,10 +7,10 @@ license = { file = "LICENSE" }
 requires-python = ">=3.12"
 # The enterprise images install this with --no-deps over the core: what it needs is locked there (the factory
 # image's and the auth image's `enterprise` extras; signxml and lxml only in auth, for SAML).
-dependencies = ["cryptography>=46", "signxml>=5.3"]
+dependencies = ["cryptography>=46"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27", "agent-factory", "factory-auth"]
+dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27", "agent-factory", "factory-auth", "signxml>=5.3"]
 
 [project.entry-points."agent_factory.extensions"]
 licensed = "agent_factory_licensed:extension"

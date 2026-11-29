@@ -93,6 +93,7 @@ def test_the_callback_must_carry_this_browsers_state_once(env):
     other = TestClient(c.app, base_url=LOCAL, follow_redirects=False)  # another browser: no state cookie
     r = other.get(f"/auth/sso/corp/callback?code=x&state={state}")
     assert r.status_code == 303 and r.headers["location"] == "/login?sso_error=state"
+    assert c.get(f"/auth/sso/corp/callback?code=x&state={state}").headers["location"] == "/"
     state = _start(c)
     c.cookies.set(SSO_STATE_COOKIE, "forged", path="/auth/sso")
     assert c.get(f"/auth/sso/corp/callback?code=x&state={state}").headers["location"].endswith("sso_error=state")
@@ -352,10 +353,11 @@ FORM = {"content-type": "application/x-www-form-urlencoded"}
 
 def test_a_posted_callback_is_bounced_to_a_get_that_carries_this_browsers_state(env):
     c, _, provider = env
+    provider.callback_binding = "form"
     state = _start(c)
     idp = TestClient(c.app, base_url=LOCAL, follow_redirects=False)  # the cross-site post: no cookies
     r = idp.post("/auth/sso/corp/callback", content=f"SAMLResponse=abc%2B&RelayState={state}", headers=FORM)
-    assert r.status_code == 303 and r.headers["location"] == f"/auth/sso/corp/callback?state={state}"
+    assert r.status_code == 303 and r.headers["location"] == "/auth/sso/corp/callback"
     assert COOKIE not in r.cookies, "nothing is decided on the post"
     done = c.get(r.headers["location"])
     assert done.headers["location"] == "/" and COOKIE in done.cookies
@@ -363,18 +365,34 @@ def test_a_posted_callback_is_bounced_to_a_get_that_carries_this_browsers_state(
 
 
 def test_a_posted_callback_is_never_finished_without_the_browsers_state_cookie(env):
-    c, _, _ = env
+    c, _, provider = env
+    provider.callback_binding = "form"
     state = _start(c)
     attacker = TestClient(c.app, base_url=LOCAL, follow_redirects=False)
     r = attacker.post("/auth/sso/corp/callback", content=f"SAMLResponse=x&RelayState={state}", headers=FORM)
     # login CSRF: the attacker's own state, finished in a browser that doesn't hold it, fails
     assert attacker.get(r.headers["location"]).headers["location"] == "/login?sso_error=state"
+    assert c.get(r.headers["location"]).headers["location"] == "/"
+
+
+def test_provider_session_deadline_caps_the_session_cookie(env):
+    import time
+    from dataclasses import replace
+
+    c, _, provider = env
+    provider.identity = replace(provider.identity, session_expires_at=time.time() + 60)
+    state = _start(c)
+    response = c.get(f"/auth/sso/corp/callback?code=x&state={state}")
+    cookie = next(v for v in response.headers.get_list("set-cookie") if v.startswith(f"{COOKIE}="))
+    lifetime = int(cookie.split("Max-Age=", 1)[1].split(";", 1)[0])
+    assert 0 < lifetime <= 60
 
 
 def test_a_posted_callback_needs_a_started_sign_in_and_is_held_once(env):
-    c, _, _ = env
+    c, _, provider = env
     r = c.post("/auth/sso/corp/callback", content="SAMLResponse=x&RelayState=unknown", headers=FORM)
     assert r.headers["location"] == "/login?sso_error=state", "unsolicited (IdP-initiated) posts are refused"
+    provider.callback_binding = "form"
     state = _start(c)
     assert c.post("/auth/sso/corp/callback", content=f"SAMLResponse=1&RelayState={state}", headers=FORM).status_code
     again = c.post("/auth/sso/corp/callback", content=f"SAMLResponse=2&RelayState={state}", headers=FORM)

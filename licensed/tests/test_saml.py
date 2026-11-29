@@ -321,6 +321,33 @@ def test_metadata_over_https_follows_no_redirect_and_keeps_the_last_good_copy(id
     assert p.idp().entity_id == IDP and len(calls) == 2, "a failed refresh keeps the certificates we have"
 
 
+def test_metadata_refresh_preserves_a_valid_copy_only_until_its_expiry(idp):
+    clock = [NOW]
+    original = etree.fromstring(idp.metadata())
+    original.set("validUntil", _iso(NOW + 7200))
+    responses = iter([(200, etree.tostring(original)), (200, b"unavailable"), (503, b"")])
+    provider = SamlProvider(
+        _config("https://idp.example/metadata"),
+        http=lambda *_: next(responses),
+        clock=lambda: clock[0],
+    )
+    first = provider.idp()
+    clock[0] += 3601
+    assert provider.idp() == first
+    assert provider.idp() == first  # refresh backoff reuses the still-valid metadata
+    clock[0] = NOW + 7200
+    with pytest.raises(SamlInvalid, match="HTTP 503"):
+        provider.idp()
+
+
+def test_signed_identity_carries_the_provider_session_deadline(idp):
+    assertion = idp.assertion("_request")
+    statement = assertion.find("saml:AuthnStatement", NS)
+    statement.set("SessionNotOnOrAfter", _iso(NOW + 60))
+    verified = _checker(idp).check(idp.response("_request", assertion=assertion), "_request", ACS)
+    assert verified.session_expires_at == NOW + 60
+
+
 def test_config_from_env(tmp_path):
     assert SamlConfig.from_env({}) is None
     with pytest.raises(ValueError, match="https"):

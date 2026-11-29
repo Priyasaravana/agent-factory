@@ -124,7 +124,8 @@ core's rules above are unchanged; two generic additions to the core make it fit.
    NameID is refused unless `AUTH_SAML_SUBJECT_ATTRIBUTE` names a stable attribute, which then is the subject. Name,
    email, groups and roles follow OIDC's rules (`AUTH_SAML_ADMIN_GROUPS`, `…_MEMBER_GROUPS`, `…_ALLOWED_DOMAINS`).
    Metadata comes from a file or an https URL fetched without redirects, refreshed hourly, keeping the last good copy
-   when a refresh fails; it must name an https HTTP-Redirect sign-on address and a signing certificate.
+   when a refresh fails, for up to 24 hours and only until its effective `validUntil`. It must name an HTTPS
+   HTTP-Redirect sign-on address and a signing certificate. Each audience restriction must allow this factory. A provider session deadline limits the factory session.
 4. **Why signxml, not pysaml2 or python3-saml.** signxml is a small, maintained XML-DSig library whose wheels (with
    lxml's, which carry libxml2) lock with hashes in the auth image's `enterprise` extra, with no system library;
    pysaml2 shells out to the `xmlsec1` binary and python3-saml needs `libxmlsec1` from the OS, neither of which the

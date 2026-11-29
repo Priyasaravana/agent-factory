@@ -689,6 +689,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
+  PR #227 checks browser-bound callback consumption, independent audience restrictions and metadata expiry.
   🟡 **SSO part 2, SAML 2.0, built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
   service provider (`licensed/…/sso/saml.py`, id `saml`: SP-initiated HTTP-Redirect AuthnRequest, signatures checked
   by signxml at a fixed place with SHA-256 or stronger, one assertion per document, no DTD or comments, Audience,

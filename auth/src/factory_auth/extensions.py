@@ -50,6 +50,7 @@ class Identity:
     role: Role | None  # None: keep the account's role (no group mapping configured)
     email: str | None = None
     groups: tuple[str, ...] = ()
+    session_expires_at: float | None = None  # provider wall-clock deadline, if supplied
 
 
 class SignInProvider(Protocol):

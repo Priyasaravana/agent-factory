@@ -12,5 +12,6 @@ regexTarget = "secret"
 regexes = [
   '''^ghp_never_in_logs_1234567890$''',   # engine/tests/test_repo_changes.py: a fake token the test greps logs for
   '''^CVE-\d{4}-\d{4,}$''',                # a CVE id next to the word "key" (engine/tests/test_base_images.py)
+  '''^planted-exception-secret-55aa$''', # synthetic exception marker in the telemetry regression test
   '''^ANTHROPIC_API_KEY=$''',              # .env.example: the empty variable under its comment
 ]

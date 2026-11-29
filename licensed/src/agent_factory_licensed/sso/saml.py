@@ -36,8 +36,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 from cryptography import x509
@@ -70,6 +71,9 @@ SKEW = 120  # seconds of clock difference accepted either way
 MAX_RESPONSE = 256 * 1024  # bytes of decoded SAMLResponse
 REPLAY_MAX = 50_000
 CACHE_SECONDS = 3600
+CACHE_RETRY_SECONDS = 60
+CACHE_MAX_STALE_SECONDS = 24 * 3600
+MAX_METADATA = 999_999
 # SHA-1 and HMAC are never accepted; RSA (PKCS#1 v1.5 and PSS) and ECDSA with SHA-256 or stronger
 SIGNATURE_METHODS = frozenset(
     {
@@ -106,7 +110,7 @@ def parse(raw: bytes) -> etree._Element:
     try:
         root = etree.fromstring(raw, _parser())
     except etree.XMLSyntaxError as exc:
-        raise SamlInvalid(f"not well-formed XML: {exc}") from exc
+        raise SamlInvalid("not well-formed XML") from exc
     if root.getroottree().docinfo.internalDTD is not None:
         raise SamlInvalid("a DTD is not allowed")
     return root
@@ -134,6 +138,7 @@ class IdpMetadata:
     entity_id: str
     sso_url: str  # HTTP-Redirect SingleSignOnService
     certs: tuple[x509.Certificate, ...]
+    valid_until: float | None = None
 
 
 def read_metadata(raw: bytes, entity_id: str | None = None) -> IdpMetadata:
@@ -160,7 +165,14 @@ def read_metadata(raw: bytes, entity_id: str | None = None) -> IdpMetadata:
     if SAMLP not in (idp.get("protocolSupportEnumeration") or "").split():
         raise SamlInvalid("the identity provider doesn't support SAML 2.0")
     urls = [s.get("Location", "") for s in idp.findall("md:SingleSignOnService", NS) if s.get("Binding") == REDIRECT]
-    if not urls or not urls[0].startswith("https://"):
+    endpoint = urlsplit(urls[0] if urls else "")
+    if (
+        endpoint.scheme != "https"
+        or not endpoint.hostname
+        or endpoint.username
+        or endpoint.password
+        or endpoint.fragment
+    ):
         raise SamlInvalid("no https SingleSignOnService with the HTTP-Redirect binding")
     certs = []
     for kd in idp.findall("md:KeyDescriptor", NS):
@@ -174,7 +186,12 @@ def read_metadata(raw: bytes, entity_id: str | None = None) -> IdpMetadata:
     eid = ent.get("entityID") or ""
     if not eid:
         raise SamlInvalid("the identity provider has no entityID")
-    return IdpMetadata(eid, urls[0], tuple(certs))
+    deadlines = [
+        _time(node.get("validUntil"), "metadata validUntil")
+        for node in (idp, ent, *ent.iterancestors())
+        if node.get("validUntil") is not None
+    ]
+    return IdpMetadata(eid, urls[0], tuple(certs), min(deadlines, default=None))
 
 
 # ------------------------------------------------------------------------------------------------- config --
@@ -228,6 +245,7 @@ class Assertion:
     attributes: dict[str, tuple[str, ...]]
     assertion_id: str
     not_on_or_after: float
+    session_expires_at: float | None = None
 
 
 def _text(el: etree._Element | None) -> str:
@@ -251,7 +269,8 @@ class ResponseChecker:
     sp_entity_id: str
     subject_attribute: str | None = None
     clock: Callable[[], float] = time.time
-    seen: dict[str, float] = field(default_factory=dict)  # assertion ID -> until (one process: memory is enough)
+    seen: dict[tuple[str, str], float] = field(default_factory=dict)
+    replay_lock: Any = field(default_factory=Lock, repr=False)
 
     def check(self, raw: bytes, request_id: str, acs_url: str) -> Assertion:
         root = parse(raw)
@@ -266,7 +285,7 @@ class ResponseChecker:
             raise SamlInvalid("not SAML 2.0")
         code = root.find("samlp:Status/samlp:StatusCode", NS)
         if code is None or code.get("Value") != SUCCESS:
-            raise SamlDenied(code.get("Value", "") if code is not None else "no status")
+            raise SamlDenied("the provider did not return a successful status")
         if root.get("InResponseTo") != request_id:
             raise SamlInvalid("InResponseTo is not this sign-in's request (or the Response was unsolicited)")
         dest = root.get("Destination")
@@ -293,17 +312,16 @@ class ResponseChecker:
         config = SignatureConfiguration(
             location=location, expect_references=1, signature_methods=SIGNATURE_METHODS, digest_algorithms=DIGESTS
         )
-        last: Exception | None = None
         for cert in self.idp.certs:
             try:
                 result = XMLVerifier().verify(
                     raw, x509_cert=cert, expect_config=config, parser=_parser(), id_attribute="ID"
                 )
                 break
-            except (InvalidSignature, InvalidInput) as exc:
-                last = exc
+            except (InvalidSignature, InvalidInput):
+                continue
         else:
-            raise SamlInvalid(f"signature not valid with the identity provider's certificates: {last}")
+            raise SamlInvalid("signature not valid with the identity provider's certificates")
         signed = result.signed_xml
         if signed is None or signed.tag != signed_tag:
             raise SamlInvalid("the signature covers something other than the Response or the Assertion it sits in")
@@ -333,24 +351,43 @@ class ResponseChecker:
         until = _time(cond.get("NotOnOrAfter"), "Conditions NotOnOrAfter")
         if now - SKEW >= until:
             raise SamlInvalid("the assertion has expired")
-        audiences = [_text(x) for x in cond.findall("saml:AudienceRestriction/saml:Audience", NS)]
-        if self.sp_entity_id not in audiences:
+        restrictions = cond.findall("saml:AudienceRestriction", NS)
+        if not restrictions or any(
+            self.sp_entity_id not in {_text(audience) for audience in restriction.findall("saml:Audience", NS)}
+            for restriction in restrictions
+        ):
             raise SamlInvalid("the assertion is not for this factory (Audience)")
-        confirmed = False
+        # This service does not proxy assertions. OneTimeUse is enforced by the replay cache below.
+        understood = {f"{{{SAML}}}{name}" for name in ("AudienceRestriction", "OneTimeUse", "ProxyRestriction")}
+        if any(isinstance(child.tag, str) and child.tag not in understood for child in cond):
+            raise SamlInvalid("the assertion includes an unsupported condition")
+        confirmation_deadlines = []
         for sc in a.findall("saml:Subject/saml:SubjectConfirmation", NS):
             data = sc.find("saml:SubjectConfirmationData", NS)
-            if sc.get("Method") != BEARER or data is None:
+            if sc.get("Method") != BEARER or data is None or data.get("NotBefore") is not None:
                 continue
             if data.get("Recipient") != acs_url or data.get("InResponseTo") != request_id:
                 continue
-            if now - SKEW >= _time(data.get("NotOnOrAfter"), "SubjectConfirmationData NotOnOrAfter"):
+            try:
+                deadline = _time(data.get("NotOnOrAfter"), "SubjectConfirmationData NotOnOrAfter")
+            except SamlInvalid:
                 continue
-            confirmed = True
-            until = min(until, _time(data.get("NotOnOrAfter"), "NotOnOrAfter"))
-        if not confirmed:
+            if now - SKEW < deadline:
+                confirmation_deadlines.append(deadline)
+        if not confirmation_deadlines:
             raise SamlInvalid("no bearer SubjectConfirmation for this request, recipient and time")
-        if a.find("saml:AuthnStatement", NS) is None:
+        until = min(until, max(confirmation_deadlines))
+        statements = a.findall("saml:AuthnStatement", NS)
+        if not statements:
             raise SamlInvalid("the assertion has no AuthnStatement")
+        session_deadlines = [
+            _time(statement.get("SessionNotOnOrAfter"), "SessionNotOnOrAfter")
+            for statement in statements
+            if statement.get("SessionNotOnOrAfter") is not None
+        ]
+        session_expires_at = min(session_deadlines, default=None)
+        if session_expires_at is not None and session_expires_at <= now:
+            raise SamlInvalid("the provider session has expired")
         name_id = a.find("saml:Subject/saml:NameID", NS)
         if name_id is None or not _text(name_id):
             raise SamlInvalid("the assertion has no NameID")
@@ -365,15 +402,17 @@ class ResponseChecker:
             raise SamlInvalid("a transient NameID changes every sign-in; set AUTH_SAML_SUBJECT_ATTRIBUTE")
         else:
             subject = _text(name_id)
-        # one-time: the same assertion is never accepted twice, until it would have expired anyway
-        for k in [k for k, v in self.seen.items() if v < now - SKEW]:
-            self.seen.pop(k, None)
-        if aid in self.seen:
-            raise SamlInvalid("this assertion was already used")
-        if len(self.seen) >= REPLAY_MAX:
-            raise SamlInvalid("too many recent sign-ins to track; try again shortly")
-        self.seen[aid] = until + SKEW
-        return Assertion(issuer, subject, _text(name_id), fmt, attrs, aid, until)
+        # Retain the assertion until no valid confirmation can still use it, including clock skew.
+        replay_key = (issuer, aid)
+        with self.replay_lock:
+            for key in [key for key, expires in self.seen.items() if expires <= now]:
+                self.seen.pop(key)
+            if replay_key in self.seen:
+                raise SamlInvalid("this assertion was already used")
+            if len(self.seen) >= REPLAY_MAX:
+                raise SamlInvalid("too many recent sign-ins to track; try again shortly")
+            self.seen[replay_key] = until + SKEW
+        return Assertion(issuer, subject, _text(name_id), fmt, attrs, aid, until, session_expires_at)
 
 
 # ----------------------------------------------------------------------------------------------- provider --
@@ -400,12 +439,15 @@ class SamlProvider:
     config: SamlConfig
     http: Http = _http
     id: str = "saml"
+    callback_binding = "form"
     clock: Callable[[], float] = time.time
     licensed: Callable[[], bool] = lambda: True
     _idp: IdpMetadata | None = field(default=None, repr=False)
     _fetched: float = 0.0
-    _checker: ResponseChecker | None = field(default=None, repr=False)
-    _seen: dict[str, float] = field(default_factory=dict, repr=False)
+    _seen: dict[tuple[str, str], float] = field(default_factory=dict, repr=False)
+    _refresh_at: float = 0.0
+    _metadata_lock: Any = field(default_factory=Lock, repr=False)
+    _replay_lock: Any = field(default_factory=Lock, repr=False)
 
     @property
     def label(self) -> str:
@@ -414,24 +456,44 @@ class SamlProvider:
     def available(self) -> bool:
         return self.licensed()
 
-    def idp(self) -> IdpMetadata:
-        stale = self.clock() - self._fetched > CACHE_SECONDS and self.config.metadata.startswith("https://")
-        if self._idp is None or stale:
+    def _metadata_usable(self, now: float) -> bool:
+        return self._idp is not None and (self._idp.valid_until is None or now < self._idp.valid_until)
+
+    def _load_idp(self) -> IdpMetadata:
+        with self._metadata_lock:
+            now = self.clock()
             src = self.config.metadata
-            if src.startswith("https://"):
-                status, body = self.http("GET", src, {"Accept": "application/samlmetadata+xml"}, None)
-                if status != 200:
-                    if self._idp is not None:
-                        return self._idp  # keep the certificates we have; try again on the next sign-in
-                    raise SamlInvalid(f"GET {src} answered {status}")
-            else:
-                body = Path(src).read_bytes()
-            self._idp = read_metadata(body, self.config.idp_entity_id)
+            remote = src.startswith("https://")
+            if self._metadata_usable(now) and (not remote or now < self._refresh_at):
+                assert self._idp is not None
+                return self._idp
+            try:
+                if remote:
+                    status, body = self.http("GET", src, {"Accept": "application/samlmetadata+xml"}, None)
+                    if status != 200:
+                        raise SamlInvalid(f"identity provider metadata returned HTTP {status}")
+                else:
+                    with Path(src).open("rb") as file:
+                        body = file.read(MAX_METADATA + 1)
+                if len(body) > MAX_METADATA:
+                    raise SamlInvalid("identity provider metadata is too large")
+                loaded = read_metadata(body, self.config.idp_entity_id)
+                if loaded.valid_until is not None and loaded.valid_until <= self.clock():
+                    raise SamlInvalid("identity provider metadata has expired")
+            except (SamlInvalid, ValueError, OSError):
+                now = self.clock()
+                if remote and self._metadata_usable(now) and now - self._fetched < CACHE_MAX_STALE_SECONDS:
+                    self._refresh_at = min(now + CACHE_RETRY_SECONDS, self._fetched + CACHE_MAX_STALE_SECONDS)
+                    assert self._idp is not None
+                    return self._idp
+                raise
+            self._idp = loaded
             self._fetched = self.clock()
-            self._checker = ResponseChecker(
-                self._idp, self.config.sp_entity_id, self.config.subject_attribute, self.clock, self._seen
-            )
-        return self._idp
+            self._refresh_at = self._fetched + CACHE_SECONDS
+            return loaded
+
+    def idp(self) -> IdpMetadata:
+        return self._load_idp()
 
     def start(self, redirect_uri: str, state: str) -> tuple[str, dict[str, Any]]:
         idp = self.idp()
@@ -450,16 +512,30 @@ class SamlProvider:
         if len(encoded) > MAX_RESPONSE * 4 // 3 + 4:
             raise SignInFailed("invalid", "the SAMLResponse is too large")
         try:
-            raw = base64.b64decode(encoded, validate=False)
-            self.idp()
-            assert self._checker is not None
-            a = self._checker.check(raw, pending["request_id"], redirect_uri)
+            raw = base64.b64decode(encoded, validate=True)
+            checker = ResponseChecker(
+                self.idp(),
+                self.config.sp_entity_id,
+                self.config.subject_attribute,
+                self.clock,
+                self._seen,
+                self._replay_lock,
+            )
+            a = checker.check(raw, pending["request_id"], redirect_uri)
         except SamlDenied as exc:
             raise SignInFailed("denied", f"the identity provider answered {exc}") from exc
         except (SamlInvalid, ValueError, KeyError, OSError) as exc:
             raise SignInFailed("invalid", str(exc)) from exc
         username, role, email, groups = self.decide(a)
-        return Identity(issuer=a.issuer, subject=a.subject, username=username, role=role, email=email, groups=groups)
+        return Identity(
+            issuer=a.issuer,
+            subject=a.subject,
+            username=username,
+            role=role,
+            email=email,
+            groups=groups,
+            session_expires_at=a.session_expires_at,
+        )
 
     def decide(self, a: Assertion) -> tuple[str, Any, str | None, tuple[str, ...]]:
         """Pure: the account name, role, email and groups from a verified assertion, or SignInFailed with why."""
@@ -473,7 +549,7 @@ class SamlProvider:
         if cfg.allowed_domains:
             domain = email.rsplit("@", 1)[-1].lower() if "@" in email else ""
             if domain not in cfg.allowed_domains:
-                raise SignInFailed("denied", f"email {email!r} not in an allowed domain")
+                raise SignInFailed("denied", "email domain is not allowed")
         if cfg.username_attribute:
             values = attrs.get(cfg.username_attribute.lower(), ())
             username = values[0] if values else ""

@@ -4,6 +4,9 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-26)
+- **PR #227 review:** form callbacks expire and are consumed only by the originating browser. SAML checks
+  each audience restriction and refreshes metadata with bounded reuse of the last valid copy. The factory
+  enterprise image keeps its existing dependencies.
 - **2026-11-28: Phase D, SSO part 2, SAML 2.0, in review on `feat/sso-saml`** ([ADR-0052](../adr/0052-single-sign-on.md)
   amendment, proposed; independent of the open PRs). Code map: `licensed/…/sso/saml.py` (`read_metadata`,
   `ResponseChecker.check`, `SamlProvider.start|finish|decide|sp_metadata`, `SamlConfig.from_env`), `sso/__init__`
