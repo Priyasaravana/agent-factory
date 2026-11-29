@@ -132,7 +132,7 @@ class FakeKms:
 
     # Key Vault REST
     def _azure(self, method, url, headers, body):
-        if "login.microsoftonline.com" in url or "169.254.169.254" in url:
+        if urllib.parse.urlsplit(url).hostname in ("login.microsoftonline.com", "169.254.169.254"):
             return 200, json.dumps({"access_token": "eyJ.test", "expires_in": 3600}).encode()
         assert headers["Authorization"] == "Bearer eyJ.test" and "api-version=7.4" in url
         if method == "GET":

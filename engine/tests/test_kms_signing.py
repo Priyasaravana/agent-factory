@@ -109,13 +109,18 @@ def test_a_signature_type_that_does_not_go_with_its_key_is_refused():
         V.parse_signature(text)
 
 
-@pytest.mark.parametrize(
-    "make", [lambda: ec.generate_private_key(ec.SECP384R1()), lambda: rsa.generate_private_key(65537, 1024)]
-)
+def _rsa_1024_public() -> rsa.RSAPublicKey:
+    """A 1024-bit RSA public key from fixed numbers: refusal needs only the key's size, and generating a weak key
+    (even in a test) is what code scanning rightly flags."""
+    return rsa.RSAPublicNumbers(65537, (1 << 1023) | 0xC0FFEE1).public_key()
+
+
+@pytest.mark.parametrize("make", [lambda: ec.generate_private_key(ec.SECP384R1()).public_key(), _rsa_1024_public])
 def test_a_weaker_or_other_curve_key_is_refused(make):
     key = make()
+    assert not isinstance(key, rsa.RSAPublicKey) or key.key_size == 1024
     with pytest.raises(ValueError):
-        signing.blob_of(key.public_key())
+        signing.blob_of(key)
 
 
 def test_a_bundle_signed_with_an_ecdsa_key_verifies_away_from_the_factory(tmp_path):

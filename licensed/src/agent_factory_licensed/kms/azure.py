@@ -146,7 +146,7 @@ class AzureKeyVault:
         self.key_ref = key.rstrip("/")
         # `endpoint` (tests, an emulator) replaces the vault's address; the key's path stays as named
         self.base = endpoint.rstrip("/") + self.key_ref[len(f"https://{m['host']}") :] if endpoint else self.key_ref
-        hsm = m["host"].endswith("managedhsm.azure.net")
+        hsm = m["host"].endswith(".managedhsm.azure.net")  # KEY_URL already pins the whole host
         resource = "https://managedhsm.azure.net" if hsm else "https://vault.azure.net"
         self.http, self.sleep = http, sleep
         self.token = token or Token(http, resource, env, clock, sleep)
