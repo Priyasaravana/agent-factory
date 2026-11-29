@@ -1,15 +1,17 @@
-# Agent Factory: handoff (updated 2026-11-26)
+# Agent Factory: handoff (updated 2026-11-29)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-26)
+## Current state (2026-11-29)
 - **Phase D, the factory UI slices 1–3, in review on `feat/ui-redesign-1`** (2026-11-28; direction decided by Saravana
   2026-11-28: the recommended mix; [plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 1–3"). Code map: engine
   `overview.py` (status phrase, health card, `primary`, `factory_status`, `estimate`) and `timeline.py`
   (`of_product`), actions `get_product_overview` and `get_estimate`, `HealthView.sign_in` / `summary`; web
   `src/simple.tsx` (the switch), `App.tsx` (shell), `pages/HomePage.tsx`, `pages/NewProductPage.tsx` (replaces
   `ProductsPage.tsx`), `components/ProductOverview.tsx` (What's next, health card, timeline), `pages/ProductPage.tsx`.
+  PR #225 review fixes: reflowing panel headers, explicit stack availability, health based on recent evidence,
+  action destinations that wait for the panel to mount, and an estimate from delivered new products.
   Tests: `engine/tests/test_overview.py`, `engine/tests/test_timeline.py`, `web/e2e/ui_redesign.py` (CI `e2e`, after
   the smoke test, which follows the new pages). **Live check (Saravana):** `make upgrade`; in Simple, open Home, a
   delivered product and New product at phone width and on the desktop, light and dark; turn on "Show engineering

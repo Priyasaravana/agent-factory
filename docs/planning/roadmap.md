@@ -696,7 +696,8 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   Guided; recommended in the review of #219: Guided for the first product, Quiet for daily work, Console-style detail
   on demand). The signature page is the product page: is it healthy, what changed, what next (health card with app
   and telemetry health apart, release and incident timeline). Core, not a paid feature. If the phase runs short,
-  slices 1–3 first and 4–6 before the rehearsal.
+  slices 1–3 first and 4–6 before the rehearsal. PR #225 checks authenticated reflow at 320 px, stack
+  availability, health freshness, navigation with delayed responses and the new-product estimate cohort.
   **Direction decided by Saravana 2026-11-28: the recommended mix.** 🟡 **Slices 1–3 built 2026-11-28 on
   `feat/ui-redesign-1`:** the shell (Work and Factory groups, one health dot from the engine, the practice banner,
   no `/auth/me` in local mode, the "Show engineering details" switch), Home (what waits first, filter chips, a guided

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, ArrowLeft, Clock, FolderGit2, Rocket, ScanSearch, Server } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, unwrap } from "../api/client";
@@ -37,7 +37,7 @@ export default function NewProductPage({ repository = false }: { repository?: bo
   );
 }
 
-function StartChoice({ value, onChange }: { value: Start; onChange: (s: Start) => void }) {
+function StartChoice({ value, onChange, unavailable }: { value: Start; onChange: (s: Start) => void; unavailable: (s: Start) => boolean }) {
   const opts: [Start | "repo", string, string, ReactNode][] = [
     ["web", "A web app people use", "Pages, sign-in and data, ready on a phone", <AppWindow key="w" />],
     ["api", "An API other software calls", "A service with its own data and checks", <Server key="a" />],
@@ -66,6 +66,7 @@ function StartChoice({ value, onChange }: { value: Start; onChange: (s: Start) =
               type="button"
               role="radio"
               aria-checked={value === v}
+              disabled={unavailable(v)}
               onClick={() => onChange(v)}
               className={cn(
                 "grid h-auto content-start justify-start justify-items-start gap-1 whitespace-normal rounded-lg border p-3 text-left font-normal shadow-none hover:brightness-100",
@@ -85,7 +86,7 @@ function StartChoice({ value, onChange }: { value: Start; onChange: (s: Start) =
 
 /** The blueprint a plain start builds with: the first installed stack that builds that kind of thing. */
 function blueprintFor(start: Start, stacks: StackCard[]): string | undefined {
-  return stacks.find((s) => s.builds === BUILDS_FOR[start])?.blueprint ?? stacks[0]?.blueprint;
+  return stacks.find((s) => s.builds === BUILDS_FOR[start])?.blueprint;
 }
 
 function Estimate() {
@@ -111,8 +112,15 @@ function ProductStart() {
   const [requirements, setRequirements] = useState(sample ? SAMPLE.requirements : "");
   const [picked, setPicked] = useState<string | null>(null);
   const [format, setFormat] = useState<"prose" | "spec">("prose");
-  useEffect(() => setPicked(null), [start]); // a new plain start clears an engineering pick
-  const blueprint = picked ?? blueprintFor(start, stacks) ?? "fastapi-service";
+  const selectedStack = picked ? stacks.find((s) => s.blueprint === picked) : undefined;
+  const blueprint = config.isSuccess ? selectedStack?.blueprint ?? blueprintFor(start, stacks) : undefined;
+  const problem = config.isError
+    ? "The factory could not load its available stacks."
+    : config.isPending
+      ? "Checking which stacks are available…"
+      : !blueprint
+        ? "There is no installed stack for this choice. Choose another kind or select an installed stack in engineering details."
+        : null;
   const loadSpec = async (file: File | undefined) => {
     if (!file) return;
     setRequirements(await file.text());
@@ -120,8 +128,8 @@ function ProductStart() {
     if (!title) setTitle(file.name.replace(/\.(md|markdown|txt)$/i, "").replace(/[-_]+/g, " "));
   };
   const create = useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/products", { body: { title, requirements, blueprint, requirements_format: format, target: "new" } })),
+    mutationFn: (resolvedBlueprint: string) =>
+      unwrap(api.POST("/api/products", { body: { title, requirements, blueprint: resolvedBlueprint, requirements_format: format, target: "new" } })),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ["products"] });
       toast.success("Product started", { description: d.product.title });
@@ -141,10 +149,17 @@ function ProductStart() {
         className="grid gap-4 rounded-xl border bg-card p-4 shadow-sm sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
-          create.mutate();
+          if (blueprint && !create.isPending) create.mutate(blueprint);
         }}
       >
-        <StartChoice value={start} onChange={setStart} />
+        <StartChoice
+          value={start}
+          onChange={(value) => {
+            setPicked(null);
+            setStart(value);
+          }}
+          unavailable={(value) => config.isSuccess && !blueprintFor(value, stacks)}
+        />
         <label>
           Name
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Team kudos board" required minLength={3} />
@@ -168,7 +183,16 @@ function ProductStart() {
         {advanced && (
           <fieldset className="gap-3" data-testid="new-advanced">
             <legend>Engineering details</legend>
-            {stacks.length > 0 && <StackCards cards={stacks} value={blueprint} onChange={setPicked} />}
+            {stacks.length > 0 && <StackCards
+              cards={stacks}
+              value={blueprint ?? ""}
+              onChange={(id) => {
+                const builds = stacks.find((s) => s.blueprint === id)?.builds;
+                if (builds === BUILDS_FOR.web) setStart("web");
+                if (builds === BUILDS_FOR.api) setStart("api");
+                setPicked(id);
+              }}
+            />}
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">Requirements as</span>
               <div className="flex gap-1 rounded-lg border bg-card p-0.5" role="radiogroup" aria-label="How you describe it">
@@ -193,7 +217,8 @@ function ProductStart() {
           </fieldset>
         )}
         <div className="grid gap-2">
-          <Button disabled={create.isPending} size="lg" className="w-full sm:w-fit" data-primary-action="create">
+          {problem && <p role="status" className="m-0 text-sm text-muted-foreground">{problem}</p>}
+          <Button disabled={!blueprint || create.isPending} size="lg" className="w-full sm:w-fit" data-primary-action="create">
             <Rocket /> {create.isPending ? "Starting…" : "Create product"}
           </Button>
           <Estimate />

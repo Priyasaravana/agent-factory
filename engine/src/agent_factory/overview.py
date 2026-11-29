@@ -6,6 +6,7 @@ status key, a station handler, a lane, a Level or a pillar. Pure functions of wh
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Sequence
 
 from agent_factory.models import (
@@ -19,12 +20,12 @@ from agent_factory.models import (
     HealthLine,
     IncidentResponse,
     OperationsView,
-    OutcomesView,
     Product,
     ProductHealth,
     ProductTarget,
     StatusLine,
 )
+from agent_factory.outcomes import Facts, delivered_at
 
 # every change status in plain words (the Simple view's status phrase); a status missing here is a test failure
 STATUS_WORDS: dict[str, tuple[str, str]] = {
@@ -42,7 +43,7 @@ STATUS_WORDS: dict[str, tuple[str, str]] = {
 }
 
 
-def status_line(product: Product, latest: Change | None) -> StatusLine:
+def status_line(product: Product, latest: Change | None, *, confirmed_live: bool = False) -> StatusLine:
     """The product's state as one phrase, shown once in its title row (UI-21)."""
     r = product.retirement
     if r is not None and r.done:
@@ -59,15 +60,17 @@ def status_line(product: Product, latest: Change | None) -> StatusLine:
     if latest.status == ChangeStatus.awaiting_feedback:
         if product.target == ProductTarget.repo:
             text = "Pull request ready" if latest.pr_url else "Report ready"
-        elif product.release is not None:
+        elif confirmed_live:
             text = "Live · ready for your feedback"
     return StatusLine(tone=tone, text=text)  # type: ignore[arg-type]
 
 
 def app_health(product: Product, ops: OperationsView | None, responses: Sequence[IncidentResponse] = ()) -> HealthLine:
     """Is the app healthy, for its users? From the Operate watch (J4): its readings and open incidents."""
-    if product.retirement is not None or product.archived_at:
-        return HealthLine(state="not_live", tone="muted", text="Not running", detail="It was removed from its cluster.")
+    if product.archived_at or (product.retirement is not None and product.retirement.done):
+        return HealthLine(state="not_live", tone="muted", text="Not running", detail="The product is no longer active.")
+    if product.retirement is not None:
+        return HealthLine(state="unknown", tone="muted", text="Retirement in progress")
     if product.target == ProductTarget.repo:
         return HealthLine(
             state="not_live",
@@ -75,16 +78,24 @@ def app_health(product: Product, ops: OperationsView | None, responses: Sequence
             text="Runs elsewhere",
             detail="The factory doesn't run this repository's app.",
         )
-    if product.release is None or ops is None or not ops.live:
-        return HealthLine(state="not_live", tone="muted", text="Not live yet", detail="Nobody can use it yet.")
+    if product.release is None:
+        return HealthLine(state="not_live", tone="muted", text="Not live yet", detail="No release has been recorded.")
+    if ops is None or not ops.live:
+        return HealthLine(
+            state="unknown", tone="muted", text="Health unverified",
+            detail="The factory cannot check this release.",
+        )  # fmt: skip
     av: AvailabilityView = ops.availability
     verified = av.last_at
     open_resp = [r for r in responses if r.state != "resolved"]
-    if av.state == "off" or (not av.watching and av.last_at is None):
+    if av.state == "off" or not av.watching or av.last_ok is None:
         return HealthLine(
-            state="unknown", tone="muted", text="Not checked yet", detail="Health checks haven't run yet.",
+            state="unknown",
+            tone="muted",
+            text="Health unverified",
+            detail="No recent health check is available.",
             verified_at=verified,
-        )  # fmt: skip
+        )
     if av.last_ok is False:
         return HealthLine(
             state="down",
@@ -126,8 +137,16 @@ def health(
         (version_of.get(r.caused_by) for r in responses if r.state != "resolved" and r.caused_by in version_of), None
     )
     rel = product.release
+    app = app_health(product, ops, responses)
+    confirmed_live = app.state in ("healthy", "degraded", "recovering")
+    version_text = None
+    if rel:
+        label = "Users reach version" if confirmed_live else "Last recorded version"
+        version_text = f"{label} {rel.iteration}"
     return ProductHealth(
-        app=app_health(product, ops, responses),
+        app=app,
+        confirmed_live=confirmed_live,
+        version_text=version_text,
         telemetry=telemetry_health(),
         version=rel.iteration if rel else None,
         released_at=rel.at if rel else None,
@@ -169,28 +188,37 @@ def factory_status(mode: str, model_auth: bool, preflight: str, sandbox: str) ->
 MIN_DELIVERIES = 3  # fewer than this and the median says nothing; the line says so instead
 
 
-def estimate(view: OutcomesView, mode: str) -> EstimateView:
-    """What a new product usually takes (UI-14), from the factory's own deliveries in the window; never guessed."""
-    n = view.lead_time.n
-    if n < MIN_DELIVERIES or view.lead_time.median_s is None:
-        text = (
-            "In practice mode nothing is built or charged, and a first product takes a few minutes."
-            if mode != "live"
-            else f"Not enough deliveries yet to estimate how long it takes ({n} of {MIN_DELIVERIES})."
-        )
+def estimate(facts: Facts, mode: str) -> EstimateView:
+    """Estimate a new product from its factory's completed first changes in the window."""
+    delivered = []
+    for change in facts.changes:
+        product = facts.products.get(change.product_id)
+        if (
+            change.kind == ChangeKind.new
+            and product is not None
+            and product.target == ProductTarget.new
+            and not product.eval_run_id
+            and (at := delivered_at(change, facts)) is not None
+            and max(facts.since, change.created_at) <= at <= facts.now
+        ):
+            delivered.append((change, (at - change.created_at).total_seconds()))
+    n = len(delivered)
+    if n < MIN_DELIVERIES:
+        text = f"Not enough new products delivered yet to estimate the time ({n} of {MIN_DELIVERIES})."
+        if mode != "live":
+            text = f"In practice mode nothing is built or charged. {text}"
         return EstimateView(mode=mode, deliveries=n, text=text)
-    minutes = max(1, math.ceil(view.lead_time.median_s / 60))
+    minutes = max(1, math.ceil(statistics.median(seconds for _, seconds in delivered) / 60))
     took = f"about {minutes} minute{'s' if minutes != 1 else ''}"
     if mode != "live":
         return EstimateView(
             mode=mode, deliveries=n, minutes=minutes,
-            text=f"Usually {took} in practice mode, from the last {n} deliveries. Nothing is charged.",
+            text=f"Usually {took} in practice mode, from the last {n} new products. Nothing is charged.",
         )  # fmt: skip
-    cost = view.cost_per_delivery_usd
-    per = f"; about ${cost:,.2f} each" if cost is not None else ""
+    cost = round(statistics.mean(change.cost_usd for change, _ in delivered), 4)
     return EstimateView(
         mode=mode, deliveries=n, minutes=minutes, cost_usd=cost,
-        text=f"Usually {took}{per}, from the last {n} deliveries ({view.window_days} days).",
+        text=f"Usually {took}, about ${cost:,.2f} each, from the last {n} new products ({facts.days} days).",
     )  # fmt: skip
 
 

@@ -13,7 +13,7 @@ import {
   PowerOff,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ACTIVE, KIND_LABEL, api, unwrap } from "../api/client";
 import Problems from "../components/Problems";
@@ -54,6 +54,12 @@ export default function ProductPage() {
     refetchInterval: 4_000,
   });
   const [selected, setSelected] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [destination, setDestination] = useState<{ productId: string; panel: string } | null>(null);
+  const go = (id: string, panel: string) => {
+    setSelected(id);
+    setDestination({ productId, panel });
+  };
   // what the next iteration addresses: ticked on the card or added from Work items (one flow)
   const [nextPicks, setNextPicks] = useState<Set<string>>(new Set());
   const attention = useAttention(productId, true);
@@ -80,6 +86,21 @@ export default function ProductPage() {
     },
   });
 
+  useEffect(() => {
+    const page = root.current;
+    if (!detail.isSuccess || !page || !destination || destination.productId !== productId) return;
+    const openWhenMounted = () => {
+      if (!page.querySelector(`#${CSS.escape(destination.panel)}`)) return;
+      observer.disconnect();
+      openPanel(destination.panel);
+      setDestination(null);
+    };
+    const observer = new MutationObserver(openWhenMounted);
+    observer.observe(page, { childList: true, subtree: true });
+    openWhenMounted();
+    return () => observer.disconnect();
+  }, [detail.isSuccess, destination, productId]);
+
   if (detail.isLoading)
     return <div className="h-40 animate-pulse rounded-xl bg-muted" />;
   if (detail.error) return <p className="error">{detail.error.message}</p>;
@@ -100,7 +121,7 @@ export default function ProductPage() {
   const retireInstead = product.target !== "repo" && (!!product.release || !!retirement);
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <div ref={root} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <Link
         to="/"
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground"
@@ -109,7 +130,7 @@ export default function ProductPage() {
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">{product.title}</h1>
+          <h1 className="m-0 break-words text-2xl font-semibold tracking-tight">{product.title}</h1>
           <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {overview.data && (
               <span className={cn("pill", overview.data.status.tone)} data-testid="product-status">
@@ -181,7 +202,13 @@ export default function ProductPage() {
       {retirement && <Retired product={product} />}
       {overview.error && <p className="error m-0">{overview.error.message}</p>}
       {overview.data && (!product.archived_at || retiring) && (
-        <WhatsNext overview={overview.data} selectedChange={changeId} onSelectChange={setSelected} />
+        <WhatsNext
+          overview={overview.data}
+          onOpenAction={(item) => {
+            if (item.kind === "retire" && canSteer) setRetireOpen(true);
+            else go(item.change_id, item.panel);
+          }}
+        />
       )}
       {overview.data && (
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -189,9 +216,8 @@ export default function ProductPage() {
           <Timeline
             overview={overview.data}
             onOpenEvidence={(id) => {
-              setSelected(id);
               setAdvanced(true);
-              window.setTimeout(() => openPanel("evidence"), 500);
+              go(id, "evidence");
             }}
           />
         </div>
@@ -401,7 +427,10 @@ export default function ProductPage() {
               role="tab"
               aria-selected={r.id === changeId}
               className={cn("tab", r.id === changeId && "active")}
-              onClick={() => setSelected(r.id)}
+              onClick={() => {
+                setDestination(null);
+                setSelected(r.id);
+              }}
             >
               iteration {r.iteration}
               {r.kind && r.kind !== "new" && r.kind !== "feature"

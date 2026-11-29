@@ -1112,10 +1112,11 @@ def get_product_overview(f: Factory, product_id: str) -> ProductOverview:
         seals,
     )
     first, rest = overview.primary(list_attention(f, product_id, include_optional=True))
+    health = overview.health(product, ops, responses, version_of)
     return ProductOverview(
         product_id=product.id,
-        status=overview.status_line(product, overview.newest(changes)),
-        health=overview.health(product, ops, responses, version_of),
+        status=overview.status_line(product, overview.newest(changes), confirmed_live=health.confirmed_live),
+        health=health,
         next=first,
         more=rest,
         timeline=entries,
@@ -1130,10 +1131,10 @@ def get_product_overview(f: Factory, product_id: str) -> ProductOverview:
 )
 async def get_estimate(f: Factory) -> EstimateView:
     from agent_factory import overview
-    from agent_factory.outcomes import outcomes
+    from agent_factory.outcomes import gather_deliveries
 
-    view = await asyncio.to_thread(outcomes, f.store, 90)
-    return overview.estimate(view, f.settings.factory_mode)
+    facts = await asyncio.to_thread(gather_deliveries, f.store, 90)
+    return overview.estimate(facts, f.settings.factory_mode)
 
 
 @action(

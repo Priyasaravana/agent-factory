@@ -28,12 +28,13 @@ import time
 import urllib.request
 from http.cookiejar import CookieJar
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 BASE = os.environ.get("BASE_URL", "http://localhost:8080").rstrip("/")
 USER = os.environ.get("FACTORY_ADMIN_USER", "admin")
 PASSWORD = os.environ.get("FACTORY_ADMIN_PASSWORD")
 SHOTS = os.environ.get("UI_SHOTS", "ui-redesign-screenshots")
+PRODUCT_TITLE = "Kudos board for a distributed engineering and operations team (UI check)"
 
 # rule 2 of the plan: Simple never shows an ADR number, a station handler, a lane, "Level", "pillar" or a
 # raw status key; plus the header's old engineering pills (UI-01)
@@ -76,12 +77,12 @@ def seed(api: Api) -> str:
     """A delivered product to look at: the newest one, or a new one in practice mode."""
     products = api.call("GET", "/api/products")
     assert isinstance(products, list)
-    mine = next((p for p in products if p["title"] == "Kudos board (UI check)"), None)
+    mine = next((p for p in products if p["title"] == PRODUCT_TITLE), None)
     if mine is None:
         made = api.call(
             "POST",
             "/api/products",
-            {"title": "Kudos board (UI check)", "requirements": "Colleagues thank each other; newest thanks first."},
+            {"title": PRODUCT_TITLE, "requirements": "Colleagues thank each other; newest thanks first."},
         )
         assert isinstance(made, dict)
         mine = made["product"]
@@ -212,6 +213,20 @@ def main() -> int:
                 failures.append("keyboard: the product page has no health card")
             if not tab_to("a.hasAttribute('data-primary-action')"):
                 failures.append("keyboard: the product's primary action can't be reached with Tab")
+            else:
+                data = api.call("GET", f"/api/products/{pid}/overview")
+                assert isinstance(data, dict)
+                next_step = data["next"]
+                if next_step["kind"] not in ("resume", "retire"):
+                    page.keyboard.press("Enter")
+                    target = page.locator(f"#{next_step['panel']}")
+                    expect(target).to_be_visible()
+                    toggle = target.locator("[data-panel-toggle]")
+                    if toggle.count():
+                        expect(target).to_have_attribute("data-open", "true")
+                        expect(toggle).to_be_focused()
+                    else:
+                        expect(target).to_be_focused()
 
         ctx.close()
 
@@ -231,6 +246,63 @@ def main() -> int:
         if not page.get_by_text("Blueprint", exact=True).first.is_visible():
             failures.append("engineering details on: the product page doesn't show its blueprint")
         ctx.close()
+        # A web choice waits for configuration and never falls back to an API stack.
+        ctx = browser.new_context(storage_state=state)
+        page = ctx.new_page()
+        delayed_config = []
+        page.route("**/api/config", lambda route: delayed_config.append(route))
+        page.goto(BASE + "/new?start=web")
+        expect(page.get_by_role("heading", name="New product")).to_be_visible()
+        create = page.get_by_role("button", name="Create product")
+        expect(create).to_be_disabled()
+        expect(page.get_by_text("Checking which stacks are available", exact=False)).to_be_visible()
+        assert delayed_config
+        load_config = delayed_config.pop()
+        response = load_config.fetch()
+        config = response.json()
+        config["stacks"] = [stack for stack in config["stacks"] if stack["builds"] == "service"]
+        assert config["stacks"], "requires a configured API stack"
+        load_config.fulfill(response=response, json=config)
+        expect(page.get_by_text("There is no installed stack", exact=False)).to_be_visible()
+        expect(create).to_be_disabled()
+        page.get_by_role("radio", name="An API other software calls", exact=False).click()
+        expect(create).to_be_enabled()
+        ctx.close()
+
+        # The evidence panel mounts only after both the change and its evidence have loaded.
+        data = api.call("GET", f"/api/products/{pid}")
+        assert isinstance(data, dict) and data["changes"]
+        cid = data["product"]["latest_change_id"]
+        ctx = browser.new_context(viewport={"width": 320, "height": 700}, storage_state=state)
+        ctx.add_init_script("localStorage.setItem('factory-advanced', '0')")
+        page = ctx.new_page()
+        delayed_change = []
+        page.route(f"**/api/changes/{cid}", lambda route: delayed_change.append(route))
+
+        def show_record(route):
+            response = route.fetch()
+            overview = response.json()
+            overview["timeline"] = [{
+                "at": overview["health"].get("released_at") or data["product"]["created_at"],
+                "kind": "released", "tone": "ok", "title": "A recorded release",
+                "detail": "", "change_id": cid, "evidence": "test-record",
+            }]
+            route.fulfill(response=response, json=overview)
+
+        page.route(f"**/api/products/{pid}/overview", show_record)
+        page.goto(BASE + f"/products/{pid}")
+        record = page.get_by_role("button", name="See the signed record")
+        expect(record).to_be_visible()
+        record.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(1200)
+        assert delayed_change
+        delayed_change.pop().continue_()
+        evidence = page.get_by_test_id("evidence")
+        expect(evidence).to_have_attribute("data-open", "true")
+        expect(evidence.locator("[data-panel-toggle]")).to_be_focused()
+        ctx.close()
+
         browser.close()
 
     for f in failures:

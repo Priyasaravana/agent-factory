@@ -2030,7 +2030,9 @@ class HealthLine(BaseModel):
 class ProductHealth(BaseModel):
     app: HealthLine
     telemetry: HealthLine
-    version: int | None = None  # the version users reach (the last healthy release)
+    confirmed_live: bool = False
+    version: int | None = None  # the last recorded release
+    version_text: str | None = None
     released_at: datetime | None = None
     affected_version: int | None = None  # the version an open incident counts against
 

@@ -12,7 +12,6 @@ import { cn } from "../lib/utils";
 import { useAdvanced } from "../simple";
 import Problems from "./Problems";
 import { Button } from "./ui/button";
-import { openPanel } from "./ui/panel";
 
 export type ProductOverview = components["schemas"]["ProductOverview"];
 type HealthLine = components["schemas"]["HealthLine"];
@@ -47,12 +46,10 @@ function useWho() {
  */
 export function WhatsNext({
   overview,
-  selectedChange,
-  onSelectChange,
+  onOpenAction,
 }: {
   overview: ProductOverview;
-  selectedChange?: string;
-  onSelectChange: (changeId: string) => void;
+  onOpenAction: (item: AttentionItem) => void;
 }) {
   const qc = useQueryClient();
   const who = useWho();
@@ -64,11 +61,6 @@ export function WhatsNext({
         qc.invalidateQueries({ queryKey: k });
     },
   });
-  const go = (i: AttentionItem) => {
-    if (i.change_id !== selectedChange) onSelectChange(i.change_id);
-    // the change panel mounts after a selection change: give it a moment before opening the panel
-    window.setTimeout(() => openPanel(i.panel), i.change_id !== selectedChange ? 400 : 0);
-  };
   const next = overview.next;
   const more = overview.more ?? [];
   if (!next)
@@ -107,7 +99,7 @@ export function WhatsNext({
               <Play /> Resume
             </Button>
           ) : (
-            <Button onClick={() => go(next)} data-primary-action={next.kind}>
+            <Button onClick={() => onOpenAction(next)} data-primary-action={next.kind}>
               {next.kind === "factory_hold" ? <Wrench /> : <ArrowDownToLine />} {w.mine || !urgent ? "Do it" : "See it"}
             </Button>
           )}
@@ -134,7 +126,7 @@ export function WhatsNext({
                       {who(i.owner).label} · waiting {ago(i.since).replace(" ago", "")}
                     </span>
                   </span>
-                  <Button size="sm" variant="outline" onClick={() => go(i)}>
+                  <Button size="sm" variant="outline" onClick={() => onOpenAction(i)}>
                     Open
                   </Button>
                 </li>
@@ -181,10 +173,10 @@ export function HealthCard({ overview, appUrl }: { overview: ProductOverview; ap
         <h2 id="health-h" className="m-0 text-base font-semibold">
           Is it healthy?
         </h2>
-        {h.version != null && (
+        {h.version_text && (
           <span className="text-sm text-muted-foreground" data-testid="live-version">
-            Users reach version {h.version}
-            {h.released_at ? `, live since ${ago(h.released_at).replace(" ago", "")}` : ""}
+            {h.version_text}
+            {h.released_at ? `, recorded ${ago(h.released_at)}` : ""}
             {appUrl && (
               <>
                 {" · "}

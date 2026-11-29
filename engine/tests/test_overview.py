@@ -19,16 +19,13 @@ from agent_factory.models import (
     Change,
     ChangeKind,
     ChangeStatus,
-    DurationStat,
-    HumanTouches,
     IncidentResponse,
     OperationsView,
-    OutcomesView,
     Product,
     ProductTarget,
     Release,
-    TimeSplit,
 )
+from agent_factory.outcomes import Facts
 
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 # the Simple view's banned words (ui-redesign.md, rule 2), checked on everything this module says
@@ -60,7 +57,9 @@ def release(it: int = 1) -> Release:
     return Release(change_id=f"c{it}", iteration=it, image="reg/kudos:a", environment="local", at=NOW)
 
 
-def ops(state: str = "ok", last_ok: bool | None = True, incidents: int = 0, live: bool = True) -> OperationsView:
+def ops(
+    state: str = "ok", last_ok: bool | None = True, incidents: int = 0, live: bool = True, watching: bool = True
+) -> OperationsView:
     from agent_factory.models import WorkItem
 
     items = [
@@ -81,7 +80,7 @@ def ops(state: str = "ok", last_ok: bool | None = True, incidents: int = 0, live
     return OperationsView(
         product_id="p1",
         live=live,
-        availability=AvailabilityView(state=state, last_ok=last_ok, last_at=NOW, watching=True, samples=12),  # type: ignore[arg-type]
+        availability=AvailabilityView(state=state, last_ok=last_ok, last_at=NOW, watching=watching, samples=12),  # type: ignore[arg-type]
         incidents=items,
     )
 
@@ -91,7 +90,11 @@ def test_every_status_has_plain_words():
         tone, text = overview.STATUS_WORDS[st]
         assert not ENGINEERING.search(text), text
     p = product(release=release())
-    assert overview.status_line(p, change(ChangeStatus.awaiting_feedback)).text == "Live · ready for your feedback"
+    assert (
+        overview.status_line(p, change(ChangeStatus.awaiting_feedback), confirmed_live=True).text
+        == "Live · ready for your feedback"
+    )
+    assert overview.status_line(p, change(ChangeStatus.awaiting_feedback)).text == "Ready for your feedback"
     assert overview.status_line(product(), change(ChangeStatus.awaiting_feedback)).text == "Ready for your feedback"
     assert overview.status_line(p, change(ChangeStatus.running, ChangeKind.feature, 2)).text == "Changing"
     assert overview.status_line(p, None).text == "Not started"
@@ -110,7 +113,12 @@ def test_app_health_reads_the_watch():
     assert overview.app_health(live, ops("breached", last_ok=True, incidents=1)).state == "recovering"
     assert overview.app_health(live, ops("breached", last_ok=True)).state == "degraded"
     assert overview.app_health(live, ops("unknown", last_ok=None)).state == "unknown"
-    assert overview.app_health(live, ops(live=False)).state == "not_live"
+    for unavailable in (None, ops(live=False), ops(watching=False), ops(last_ok=False, watching=False)):
+        health = overview.health(live, unavailable, [], {})
+        assert health.app.state == "unknown" and health.app.text == "Health unverified"
+        assert not health.confirmed_live and health.version_text == "Last recorded version 1"
+    healthy = overview.health(live, ops(), [], {})
+    assert healthy.confirmed_live and healthy.version_text == "Users reach version 1"
     restored = IncidentResponse(incident="i0", state="restored", restored_at=NOW)
     assert overview.app_health(live, ops("breached", True, 1), [restored]).state == "recovering"
 
@@ -161,23 +169,47 @@ def test_factory_status_dot():
         assert not ENGINEERING.search(p)
 
 
-def outcomes_view(n: int, median_s: float | None, cost: float | None = None) -> OutcomesView:
-    return OutcomesView(
-        window_days=90, since=NOW - timedelta(days=90), generated_at=NOW, deliveries=n, deliveries_per_week=0,
-        lead_time=DurationStat(median_s=median_s, n=n), recovery_time=DurationStat(), touches=HumanTouches(),
-        cost_total_usd=0, cost_per_delivery_usd=cost, time_split=TimeSplit(),
-    )  # fmt: skip
+def test_estimate_uses_completed_first_changes_for_time_and_cost():
+    p = product()
+    repo = product(id="repo", target=ProductTarget.repo)
+    evaluation = product(id="eval", eval_run_id="eval-run")
+    start = NOW - timedelta(hours=5)
 
+    def completed(it, kind, minutes, cost, pid="p1"):
+        c = change(ChangeStatus.awaiting_feedback, kind, it, cost_usd=cost).model_copy(
+            update={"product_id": pid, "created_at": start}
+        )
+        return c, start + timedelta(minutes=minutes)
 
-def test_estimate_from_outcomes_never_guessed():
-    e = overview.estimate(outcomes_view(2, 600), "live")
-    assert e.minutes is None and "Not enough deliveries" in e.text
-    e = overview.estimate(outcomes_view(5, 1430.0, 3.456), "live")
-    assert (e.minutes, e.cost_usd) == (24, 3.456)
-    assert e.text == "Usually about 24 minutes; about $3.46 each, from the last 5 deliveries (90 days)."
-    e = overview.estimate(outcomes_view(4, 61), "dry-run")
-    assert e.minutes == 2 and "Nothing is charged" in e.text and e.cost_usd is None
-    assert "practice mode" in overview.estimate(outcomes_view(0, None), "dry-run").text
+    ignored = [
+        completed(1, ChangeKind.feature, 1, 90),
+        completed(2, ChangeKind.feature, 2, 80),
+        completed(3, ChangeKind.feature, 3, 70),
+        completed(4, ChangeKind.assess, 1, 60, "repo"),
+        completed(5, ChangeKind.new, 1, 50, "eval"),
+    ]
+    qualifying = [
+        completed(6, ChangeKind.new, 12, 1),
+        completed(7, ChangeKind.new, 24, 2),
+        completed(8, ChangeKind.new, 62, 6),
+    ]
+
+    def facts(rows):
+        return Facts(
+            NOW,
+            90,
+            {p.id: p, repo.id: repo, evaluation.id: evaluation},
+            [c for c, _ in rows],
+            {},
+            {c.id: at for c, at in rows},
+        )
+
+    e = overview.estimate(facts(ignored + qualifying[:2]), "live")
+    assert (e.deliveries, e.minutes, e.cost_usd) == (2, None, None)
+    e = overview.estimate(facts(ignored + qualifying), "live")
+    assert (e.deliveries, e.minutes, e.cost_usd) == (3, 24, 3)
+    e = overview.estimate(facts(ignored + qualifying), "dry-run")
+    assert e.minutes == 24 and "Nothing is charged" in e.text and e.cost_usd is None
 
 
 async def _client(f):

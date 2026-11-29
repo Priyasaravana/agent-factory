@@ -4980,8 +4980,15 @@ export interface components {
         ProductHealth: {
             app: components["schemas"]["HealthLine"];
             telemetry: components["schemas"]["HealthLine"];
+            /**
+             * Confirmed Live
+             * @default false
+             */
+            confirmed_live: boolean;
             /** Version */
             version?: number | null;
+            /** Version Text */
+            version_text?: string | null;
             /** Released At */
             released_at?: string | null;
             /** Affected Version */
