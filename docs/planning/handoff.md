@@ -4,6 +4,18 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-26)
+- **2026-11-28: Phase D, SSO part 2, SAML 2.0, in review on `feat/sso-saml`** ([ADR-0052](../adr/0052-single-sign-on.md)
+  amendment, proposed; independent of the open PRs). Code map: `licensed/…/sso/saml.py` (`read_metadata`,
+  `ResponseChecker.check`, `SamlProvider.start|finish|decide|sp_metadata`, `SamlConfig.from_env`), `sso/__init__`
+  registers `oidc` and `saml` each when set up; auth core `app.py` (`POST /auth/sso/{pid}/callback` → held in `posted`
+  → 303 to the GET callback; `GET /auth/sso/{pid}/metadata`; `SSO_POST_MAX`, `SSO_POSTED_TOTAL`); nginx's nested
+  `location ~ ^/auth/sso/[a-z0-9-]+/callback$`; `signxml` in auth's `enterprise` extra and `licensed/`; compose
+  `AUTH_SAML_*`. Tests: `licensed/tests/test_saml.py`, `auth/tests/test_sso.py` (posted callback),
+  `tests/test_static_ops.py`. **Live check (Saravana):** a SAML app at an identity provider (Okta, Entra ID or
+  Keycloak in docker) with ACS `<AUTH_PUBLIC_URL>/auth/sso/saml/callback`, entity id
+  `<AUTH_PUBLIC_URL>/auth/sso/saml/metadata`, persistent NameID, an email and a groups attribute; its metadata in
+  `.secrets/auth/saml_idp_metadata.xml`; `AUTH_SAML_IDP_METADATA=/run/secrets/saml_idp_metadata.xml`,
+  `AUTH_SAML_ADMIN_GROUPS`; a licence with `sso`; `make upgrade`; sign in with the SAML button.
 - **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
   first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),

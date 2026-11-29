@@ -23,7 +23,8 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=6 \
 CMD ["factory-auth", "serve"]
 
 # ---------------------------------------------------------------- enterprise --
-# The `enterprise` extra's locked, hash-checked packages (cryptography, for ID tokens), then licensed/ --no-deps.
+# The `enterprise` extra's locked, hash-checked packages (cryptography for ID tokens; signxml and lxml, whose wheels
+# carry their own libxml2, for SAML assertions), then licensed/ --no-deps.
 FROM core AS enterprise
 LABEL org.opencontainers.image.licenses="Apache-2.0 AND LicenseRef-AgentFactory-Commercial"
 USER root

@@ -689,6 +689,14 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
+  🟡 **SSO part 2, SAML 2.0, built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
+  service provider (`licensed/…/sso/saml.py`, id `saml`: SP-initiated HTTP-Redirect AuthnRequest, signatures checked
+  by signxml at a fixed place with SHA-256 or stronger, one assertion per document, no DTD or comments, Audience,
+  Recipient, Destination, InResponseTo, time with 120 s skew, a one-time assertion cache, `(issuer, NameID)` as the
+  subject, transient NameIDs only with a subject attribute, group roles as for OIDC, metadata from a file or https);
+  in core, a posted callback held against its state and bounced to a same-site GET, the SP metadata route
+  `/auth/sso/{id}/metadata`, and nginx's one cross-site POST path. **Left:** the live check with a real identity
+  provider (Saravana); signed AuthnRequests, encrypted assertions and single logout when a customer needs them.
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the
