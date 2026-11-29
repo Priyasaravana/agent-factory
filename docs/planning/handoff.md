@@ -4,7 +4,22 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
-- **Phase D, the factory UI slices 1–3, in review on `feat/ui-redesign-1`** (2026-11-28; direction decided by Saravana
+- **Phase D, SSO part 2, SAML 2.0, in review on `feat/sso-saml`** (2026-11-28; [ADR-0052](../adr/0052-single-sign-on.md)
+  amendment, proposed; independent of the open PRs). Code map: `licensed/…/sso/saml.py` (`read_metadata`,
+  `ResponseChecker.check`, `SamlProvider.start|finish|decide|sp_metadata`, `SamlConfig.from_env`), `sso/__init__`
+  registers `oidc` and `saml` each when set up; auth core `app.py` (`POST /auth/sso/{pid}/callback` → held on the pending sign-in
+  (`PendingSignIn.form`) → 303 to the GET callback; `GET /auth/sso/{pid}/metadata`; `SSO_POST_MAX`, `SSO_POSTED_TOTAL`); nginx's nested
+  `location ~ ^/auth/sso/[a-z0-9-]+/callback$`; `signxml` in auth's `enterprise` extra (only `dev` in `licensed/`); compose
+  `AUTH_SAML_*`. Tests: `licensed/tests/test_saml.py`, `auth/tests/test_sso.py` (posted callback),
+  `tests/test_static_ops.py`. **Live check (Saravana):** a SAML app at an identity provider (Okta, Entra ID or
+  Keycloak in docker) with ACS `<AUTH_PUBLIC_URL>/auth/sso/saml/callback`, entity id
+  `<AUTH_PUBLIC_URL>/auth/sso/saml/metadata`, persistent NameID, an email and a groups attribute; its metadata in
+  `.secrets/auth/saml_idp_metadata.xml`; `AUTH_SAML_IDP_METADATA=/run/secrets/saml_idp_metadata.xml`,
+  `AUTH_SAML_ADMIN_GROUPS`; a licence with `sso`; `make upgrade`; sign in with the SAML button.
+  PR #227 review fixes: form callbacks expire and are consumed only by the originating browser; SAML checks each
+  audience restriction and refreshes metadata with bounded reuse of the last valid copy; the factory enterprise image
+  keeps its existing dependencies.
+- **Phase D, the factory UI slices 1–3, merged 2026-11-29 (#225)** (was `feat/ui-redesign-1`; direction decided by Saravana
   2026-11-28: the recommended mix; [plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 1–3"). Code map: engine
   `overview.py` (status phrase, health card, `primary`, `factory_status`, `estimate`) and `timeline.py`
   (`of_product`), actions `get_product_overview` and `get_estimate`, `HealthView.sign_in` / `summary`; web
@@ -57,7 +72,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
   an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
 - **Merged since 2026-11-26:** phase C's open core seam (#220), phase D part 1, SSO with OIDC (#221), the reference
-  plans (#222), SIEM delivery with the account uid (#223) and telemetry O1–O3 (#224). Their live
+  plans (#222), SIEM delivery with the account uid (#223), telemetry O1–O3 (#224) and the UI slices 1–3 (#225). Their live
   checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
   the entries below, kept for that.
 - **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`

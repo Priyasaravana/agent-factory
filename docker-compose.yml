@@ -131,6 +131,17 @@ services:
       AUTH_OIDC_ADMIN_GROUPS: ${AUTH_OIDC_ADMIN_GROUPS:-}
       AUTH_OIDC_MEMBER_GROUPS: ${AUTH_OIDC_MEMBER_GROUPS:-}
       AUTH_OIDC_ALLOWED_DOMAINS: ${AUTH_OIDC_ALLOWED_DOMAINS:-}
+      # SAML 2.0 (ADR-0052 amendment 2): the identity provider's metadata, an https URL or a file in .secrets/auth/
+      AUTH_SAML_IDP_METADATA: ${AUTH_SAML_IDP_METADATA:-}  # e.g. /run/secrets/saml_idp_metadata.xml
+      AUTH_SAML_IDP_ENTITY_ID: ${AUTH_SAML_IDP_ENTITY_ID:-}
+      AUTH_SAML_SP_ENTITY_ID: ${AUTH_SAML_SP_ENTITY_ID:-}
+      AUTH_SAML_LABEL: ${AUTH_SAML_LABEL:-}
+      AUTH_SAML_USERNAME_ATTRIBUTE: ${AUTH_SAML_USERNAME_ATTRIBUTE:-}
+      AUTH_SAML_SUBJECT_ATTRIBUTE: ${AUTH_SAML_SUBJECT_ATTRIBUTE:-}
+      AUTH_SAML_GROUPS_ATTRIBUTE: ${AUTH_SAML_GROUPS_ATTRIBUTE:-}
+      AUTH_SAML_ADMIN_GROUPS: ${AUTH_SAML_ADMIN_GROUPS:-}
+      AUTH_SAML_MEMBER_GROUPS: ${AUTH_SAML_MEMBER_GROUPS:-}
+      AUTH_SAML_ALLOWED_DOMAINS: ${AUTH_SAML_ALLOWED_DOMAINS:-}
     cap_drop: [ALL]                      # runs as uid 10002 (image USER), needs no capabilities
     security_opt: ["no-new-privileges:true"]
     volumes:

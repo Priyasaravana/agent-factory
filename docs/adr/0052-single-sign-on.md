@@ -2,7 +2,7 @@
 
 **Status:** proposed · 2026-11-26 (phase D, part 1) · revised 2026-11-27 after the PR #221 review (accounts bound
 to the verified issuer and subject, no API tokens for SSO accounts, sign-in capacity per address, the licence
-checked while running) · builds on [ADR-0012](0012-auth-gateway-container.md) (the auth gateway)
+checked while running) · amended 2026-11-28 (SAML 2.0, phase D part 2) · builds on [ADR-0012](0012-auth-gateway-container.md) (the auth gateway)
 and [ADR-0051](0051-open-core-seam.md) (the open core seam)
 
 ## Context
@@ -79,9 +79,68 @@ local sign-in can't be switched off by an extension.
   name, not as a new account.
 - The licence key is needed in two folders (`.secrets/` for the engine's Edition card, `.secrets/auth/` for sign-in).
 - **Not done here:** the account `uid` in the gateway headers and the engine's ownership records (the retired-name
-  rule holds until then); SAML (part 2 of SSO); SCIM provisioning and ending sessions when the provider removes someone;
+  rule holds until then); SCIM provisioning and ending sessions when the provider removes someone;
   MFA for local accounts (core, S-14's open part); the other paid features (SIEM delivery, customer KMS signing,
   compliance pack).
+
+## Amendment (2026-11-28): SAML 2.0 (phase D, part 2)
+Many organisations' identity providers (ADFS, older Okta and Entra apps, Shibboleth in universities) offer only SAML,
+so the licensed `sso` feature gets a second provider on the same seam, `licensed/…/sso/saml.py`, id `saml`. The
+core's rules above are unchanged; two generic additions to the core make it fit.
+
+1. **A posted callback, bounced to a GET (core).** SAML's HTTP-POST binding has the identity provider's page post
+   the Response to the assertion consumer service, `/auth/sso/{id}/callback`. The post is cross-site, so the browser
+   leaves off the Lax state cookie: `POST /auth/sso/{id}/callback` decides nothing. It takes a form (at most 512 KiB,
+   20 fields), and only for a sign-in this provider started (`RelayState` or `state` must name a pending state of
+   that provider), only once per state, within a total of 32 MiB held; it holds the form against the state and
+   answers 303 to `GET /auth/sso/{id}/callback?state=…`. That GET is a top-level navigation, which carries the Lax
+   cookie, and is checked exactly like any callback (cookie equals state, once, in time, same provider); the
+   provider's `finish` gets only the posted fields. So login CSRF stays closed: an attacker's own state, finished in
+   another browser, fails on the cookie. nginx: the one path `^/auth/sso/[a-z0-9-]+/callback$` (nested in
+   `^~ /auth/sso/`) accepts a cross-site POST, GET and POST only, with the sign-in limit and the body cap; every
+   other single sign-on path still refuses cross-site writes (`tests/test_static_ops.py`).
+2. **Service provider metadata (core).** A provider may offer `sp_metadata(acs_url)`; the core serves it at
+   `GET /auth/sso/{id}/metadata` (only while available and with `AUTH_PUBLIC_URL` set), for the identity provider's
+   administrator.
+3. **The SAML provider (licensed).** SP-initiated only: `start` sends an unsigned AuthnRequest by HTTP-Redirect
+   (a fresh `ID`, persistent NameID policy, `RelayState` = the core's state) and keeps the request id. `finish`
+   accepts a Response only when all of these hold:
+   - parsed without a DTD or entities (a DOCTYPE is refused before parsing; lxml with entities, network and DTD off);
+   - exactly one `Assertion` in the whole document, a direct child of the Response; no `EncryptedAssertion` (not
+     supported yet); no comments or processing instructions inside it (the NameID comment trick);
+   - a signature as a direct child of the Response or of that Assertion, checked by **signxml** (a maintained XML-DSig
+     library on lxml and cryptography; canonicalisation and reference handling are never written here) against the
+     identity provider's certificates from its metadata, with RSA, RSA-PSS or ECDSA over SHA-256 or stronger (never
+     SHA-1, HMAC or DSA) and one reference; every value is read from the element the signature covers, and that
+     element must be the Assertion in the Response (same `ID`), which closes signature wrapping;
+   - `Status` success (otherwise a `denied` sign-in), `InResponseTo` this sign-in's request (an unsolicited Response is
+     refused), `Destination` the assertion consumer service when present, `Issuer` the identity provider's entity;
+   - in the signed assertion: `Issuer`; `Conditions` `NotBefore` / `NotOnOrAfter` and an `AudienceRestriction` naming
+     this factory's entity id; a bearer `SubjectConfirmationData` with this `Recipient`, this `InResponseTo` and a
+     `NotOnOrAfter` in the future; an `AuthnStatement`; 120 s of clock skew either way;
+   - the assertion `ID` not seen before (a one-time cache, kept until the assertion would have expired anyway).
+
+   The account is bound to `(issuer entity id, NameID)`: persistent (or unspecified / email) NameIDs; a transient
+   NameID is refused unless `AUTH_SAML_SUBJECT_ATTRIBUTE` names a stable attribute, which then is the subject. Name,
+   email, groups and roles follow OIDC's rules (`AUTH_SAML_ADMIN_GROUPS`, `…_MEMBER_GROUPS`, `…_ALLOWED_DOMAINS`).
+   Metadata comes from a file or an https URL fetched without redirects, refreshed hourly, keeping the last good copy
+   when a refresh fails, for up to 24 hours and only until its effective `validUntil`. It must name an HTTPS
+   HTTP-Redirect sign-on address and a signing certificate. Each audience restriction must allow this factory. A provider session deadline limits the factory session.
+4. **Why signxml, not pysaml2 or python3-saml.** signxml is a small, maintained XML-DSig library whose wheels (with
+   lxml's, which carry libxml2) lock with hashes in the auth image's `enterprise` extra, with no system library;
+   pysaml2 shells out to the `xmlsec1` binary and python3-saml needs `libxmlsec1` from the OS, neither of which the
+   locked, digest-pinned image can verify the same way (S-07). The SAML protocol checks above are ours, small and
+   tested against a fake identity provider that signs real assertions (`licensed/tests/test_saml.py`).
+
+**Not done in this amendment:** signed AuthnRequests and encrypted assertions (both optional in the SAML web
+browser SSO profile; offered when an identity provider requires them), IdP-initiated sign-in (refused by design),
+single logout.
+
+| Practice | How the amendment meets it |
+|---|---|
+| §7 Security: identity | SAML web browser SSO profile checks (Audience, Recipient, InResponseTo, time, bearer confirmation), the signature placed and covering what is read (OWASP SAML Security cheat sheet: XSW, XXE, comments), a one-time assertion cache. |
+| §7 Security: fail closed | Any failed check is a refused sign-in with a fixed code; an unsigned, unsolicited, replayed or encrypted Response is never accepted. |
+| §7 Security: supply chain | The XML-DSig library is locked with hashes in the image; no hand-written canonicalisation. |
 
 ## Best practices
 Mapped to [practices.md](../practices.md) and the [threat model](../security/threat-model.md).

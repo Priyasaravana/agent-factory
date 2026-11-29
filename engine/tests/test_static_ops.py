@@ -101,6 +101,17 @@ def test_sign_in_and_the_webhook_are_rate_limited():
     assert "proxy_pass $auth;" in locs["= /auth/sso"] and "return" not in locs["= /auth/sso"]
     assert "limit_req zone=signin" in locs["= /auth/sso"]
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in locs["^~ /auth/sso/"], "auth caps per address"
+    # ADR-0052 amendment 2: SAML's HTTP-POST binding. Only the callback path takes a cross-site POST (nested in the
+    # prefix location, since `^~` stops regex locations outside it); it keeps the sign-in limit and a body cap
+    sso = locs["^~ /auth/sso/"]
+    nested = re.search(r"location ~ \^/auth/sso/\[a-z0-9-\]\+/callback\$ \{(.*?)\n    \}", sso, re.S)
+    assert nested, "the callback's own location, inside /auth/sso/"
+    inner = nested.group(1)
+    assert "$cross_site_write" not in inner and "if ($request_method !~ ^(GET|POST)$) { return 405; }" in inner
+    assert "limit_req zone=signin" in inner and "client_max_body_size 512k;" in inner
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in inner and "proxy_pass $auth;" in inner
+    outer = sso.replace(nested.group(0), "")
+    assert "$cross_site_write" in outer, "every other single sign-on path still refuses cross-site writes"
     assert "limit_req zone=webhook" in locs["= /api/hooks/github"]
     assert "limit_req_status 429;" in conf
     assert re.search(r"^\s*client_max_body_size 1m;", conf.split("location")[0], re.M), "stated, not raised"

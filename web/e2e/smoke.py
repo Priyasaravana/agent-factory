@@ -76,7 +76,11 @@ def main() -> int:
             page.get_by_label("Username").fill(USER)
             page.get_by_label("Password").fill(PASSWORD)
             page.get_by_role("button", name="Sign in").click()
-            expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=20_000)
+            # signed in: the shell is up. An empty factory opens on the guided first start (UI-14) and one with
+            # products on Home; "Home" alone only matched while the product list was still loading.
+            expect(page.get_by_role("navigation", name="Main")).to_be_visible(timeout=20_000)
+            first_page = re.compile(r"^(Home|What should the factory build first\?)$")
+            expect(page.get_by_role("heading", level=1, name=first_page)).to_be_visible(timeout=20_000)
 
             step("the session cookie stays on the UI's site (S-04)")
             # A stand-in for a generated app, listening on this machine. Apps are served on 127.0.0.1,
