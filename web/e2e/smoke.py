@@ -7,7 +7,8 @@ locally against any running factory:
       uv run --with playwright python web/e2e/smoke.py
 
 Covers the path every change must keep working: sign-in through the auth gateway,
-readiness, creating a product, the station timeline to delivery, feedback starting a
+readiness, creating a product from its own page, the product page's health card, timeline and next
+step, the station timeline to delivery, feedback starting a
 second iteration, the Outcomes page, archiving, and no errors in the browser console.
 """
 
@@ -75,7 +76,7 @@ def main() -> int:
             page.get_by_label("Username").fill(USER)
             page.get_by_label("Password").fill(PASSWORD)
             page.get_by_role("button", name="Sign in").click()
-            expect(page.get_by_role("heading", name="Products", exact=True)).to_be_visible(timeout=20_000)
+            expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=20_000)
 
             step("the session cookie stays on the UI's site (S-04)")
             # A stand-in for a generated app, listening on this machine. Apps are served on 127.0.0.1,
@@ -102,9 +103,11 @@ def main() -> int:
 
             step("product → delivered")
             title = f"Smoke {int(time.time())}"
-            page.goto(BASE + "/?new=1")
-            page.get_by_label("Title").fill(title)
-            page.get_by_label("Requirements").fill("A tiny API with GET /ping returning a counter that increments.")
+            page.goto(BASE + "/new")
+            page.get_by_role("radio", name=re.compile("An API other software calls")).click()
+            page.get_by_label("Name").fill(title)
+            page.get_by_label("What should it do?").fill("A tiny API with GET /ping returning a counter that increments.")
+            expect(page.get_by_test_id("estimate")).to_be_visible()  # the engine's estimate under Create (UI-14)
             page.get_by_role("button", name=re.compile("Create product")).click()
             expect(page.get_by_role("heading", name="Iteration 1")).to_be_visible(timeout=20_000)
             expect(page.get_by_text(DELIVERED).first).to_be_visible(timeout=120_000)
@@ -114,18 +117,28 @@ def main() -> int:
             expect(page.get_by_test_id("activity-log")).to_contain_text(re.compile(r"agent readiness: Level 3"))
             page.screenshot(path=f"{SHOTS}/delivered.png", full_page=True)
 
-            step("evidence: sealed, intact, downloadable (in the Advanced view)")
-            # the overview keeps what a person acts on and points to Advanced for the detail (UX-26)
-            expect(page.get_by_test_id("more-in-advanced")).to_contain_text("evidence")
-            page.get_by_test_id("view-advanced").click()
-            expect(page).to_have_url(re.compile(r"view=advanced"))
+            step("the product page: health, what changed, one next step (ui-redesign slice 3)")
+            expect(page.get_by_test_id("health-card")).to_contain_text("Is it healthy?")
+            expect(page.get_by_test_id("timeline")).to_contain_text("What changed?")
+            expect(page.get_by_test_id("whats-next")).to_be_visible()
+
+            step("evidence: sealed, intact, downloadable (with engineering details on)")
+            # Simple keeps what a person acts on and points to the details switch (UX-26, ui-redesign rule 4)
+            expect(page.get_by_test_id("more-in-advanced")).to_contain_text("signed record")
+            url = page.url
+            page.get_by_role("button", name="User menu").click()
+            page.get_by_test_id("advanced-menu-item").click()
+            page.keyboard.press("Escape")
+            assert page.url == url, f"the details switch must not change the URL: {page.url}"
             ev = page.get_by_test_id("evidence")
             expect(ev).to_contain_text("intact", timeout=30_000)
             ev.locator("[data-panel-toggle]").click()
             with page.expect_download() as dl:
                 ev.get_by_role("button", name=re.compile("Download bundle")).click()
             assert dl.value.suggested_filename.startswith("evidence-"), dl.value.suggested_filename
-            page.get_by_test_id("view-overview").click()
+            page.get_by_role("button", name="User menu").click()
+            page.get_by_test_id("advanced-menu-item").click()
+            page.keyboard.press("Escape")
             expect(page.get_by_test_id("evidence")).to_have_count(0)
 
             step("next iteration card (free text, the engine picks the kind) → iteration 2")
@@ -140,7 +153,7 @@ def main() -> int:
             expect(page.get_by_text(DELIVERED).first).to_be_visible(timeout=120_000)
 
             step("outcomes")
-            page.get_by_role("link", name="Outcomes").click()
+            page.get_by_role("link", name="Insights").click()
             expect(page.get_by_role("heading", name="Outcomes")).to_be_visible()
             kpis = page.get_by_test_id("kpis")
             expect(kpis).to_contain_text("Deliveries")
@@ -159,6 +172,7 @@ def main() -> int:
             page.screenshot(path=f"{SHOTS}/running-it.png", full_page=True)
 
             step("retire (J5): a delivered product is retired, not archived")
+            page.get_by_test_id("more-menu").click()  # Retire lives under More (UI-22)
             page.get_by_test_id("retire").click()
             page.get_by_role("textbox", name="Why is it being retired?").fill("Replaced by the next version")
             page.get_by_test_id("retire-confirm").fill(title)

@@ -1420,6 +1420,71 @@
         }
       }
     },
+    "/api/products/{product_id}/overview": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the release and incident timeline, newest first), and the one thing to do next",
+        "description": "The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the release and incident timeline, newest first), and the one thing to do next",
+        "operationId": "get_product_overview",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOverview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/estimate": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "What a new product usually takes, from this factory's own recent deliveries (never a guess)",
+        "description": "What a new product usually takes, from this factory's own recent deliveries (never a guess)",
+        "operationId": "get_estimate",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/decommission": {
       "get": {
         "tags": [
@@ -6301,6 +6366,100 @@
         "title": "AttentionItem",
         "description": "A pending action with the product and change it belongs to (`GET /api/attention`)."
       },
+      "AuditDeliveryView": {
+        "properties": {
+          "sink": {
+            "type": "string",
+            "title": "Sink"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination",
+            "default": ""
+          },
+          "transport": {
+            "type": "string",
+            "title": "Transport",
+            "default": ""
+          },
+          "guarantee": {
+            "type": "string",
+            "title": "Guarantee",
+            "default": ""
+          },
+          "state": {
+            "type": "string",
+            "title": "State",
+            "default": ""
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "delivered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered"
+          },
+          "failures": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failures"
+          },
+          "lag": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag"
+          },
+          "last_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seq"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sink"
+        ],
+        "title": "AuditDeliveryView",
+        "description": "Where the audit log goes and how delivery stands (ADR-0053): never a credential or event content."
+      },
       "AvailabilityInput": {
         "properties": {
           "success": {
@@ -6752,6 +6911,17 @@
               }
             ],
             "title": "Requested By"
+          },
+          "requested_by_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Uid"
           },
           "attempts": {
             "additionalProperties": {
@@ -8574,6 +8744,13 @@
             },
             "type": "object",
             "title": "Ui Slots"
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/AuditDeliveryView"
+            },
+            "type": "array",
+            "title": "Audit"
           }
         },
         "type": "object",
@@ -8640,6 +8817,52 @@
           "bindings"
         ],
         "title": "EnvironmentView"
+      },
+      "EstimateView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "deliveries": {
+            "type": "integer",
+            "title": "Deliveries",
+            "default": 0
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "text"
+        ],
+        "title": "EstimateView",
+        "description": "What a new product usually takes, from the factory's own recent deliveries (UI-14); never a guess."
       },
       "EvalCase": {
         "properties": {
@@ -9457,6 +9680,37 @@
         "title": "ExtensionView",
         "description": "One extension, or one feature the licensed edition offered, and what became of it (ADR-0051)."
       },
+      "FactoryStatus": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "check",
+              "blocked"
+            ],
+            "title": "State"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "text"
+        ],
+        "title": "FactoryStatus",
+        "description": "The shell's one health dot (UI-01): ready, or how many things to check, in plain words."
+      },
       "Feedback": {
         "properties": {
           "id": {
@@ -9747,6 +10001,63 @@
         ],
         "title": "HandlerInfo"
       },
+      "HealthLine": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "degraded",
+              "down",
+              "recovering",
+              "unknown",
+              "not_live",
+              "off"
+            ],
+            "title": "State"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "info",
+              "warn",
+              "bad",
+              "muted"
+            ],
+            "title": "Tone"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "tone",
+          "text"
+        ],
+        "title": "HealthLine",
+        "description": "One line of a product's health card: the app, or its telemetry, judged apart so a collector\noutage never reads as an app outage (ui-redesign.md, the product health card)."
+      },
       "HealthView": {
         "properties": {
           "status": {
@@ -9785,6 +10096,21 @@
             "type": "string",
             "title": "Preflight",
             "default": "unknown"
+          },
+          "sign_in": {
+            "type": "boolean",
+            "title": "Sign In",
+            "default": false
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactoryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -11758,6 +12084,17 @@
             ],
             "title": "Created By"
           },
+          "created_by_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Uid"
+          },
           "owner": {
             "anyOf": [
               {
@@ -11916,6 +12253,72 @@
         ],
         "title": "ProductDetail"
       },
+      "ProductHealth": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/HealthLine"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/HealthLine"
+          },
+          "confirmed_live": {
+            "type": "boolean",
+            "title": "Confirmed Live",
+            "default": false
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "version_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Text"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "affected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app",
+          "telemetry"
+        ],
+        "title": "ProductHealth"
+      },
       "ProductHistory": {
         "properties": {
           "product_id": {
@@ -11957,6 +12360,52 @@
         ],
         "title": "ProductHistory",
         "description": "A product's full history, from its first request to its decommission (J5), built from what\nis stored: changes and their sealed evidence, the work ledger and the operation records."
+      },
+      "ProductOverview": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusLine"
+          },
+          "health": {
+            "$ref": "#/components/schemas/ProductHealth"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttentionItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "more": {
+            "items": {
+              "$ref": "#/components/schemas/AttentionItem"
+            },
+            "type": "array",
+            "title": "More"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Timeline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "status",
+          "health"
+        ],
+        "title": "ProductOverview",
+        "description": "The product page's three answers (ui-redesign.md): is it healthy, what changed, what next.\nEverything here is decided by the engine; the page only shows it."
       },
       "ProductOwnerInput": {
         "properties": {
@@ -13279,6 +13728,17 @@
               }
             ],
             "title": "Requested By"
+          },
+          "requested_by_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Uid"
           }
         },
         "type": "object",
@@ -14444,6 +14904,32 @@
         ],
         "title": "StationView"
       },
+      "StatusLine": {
+        "properties": {
+          "tone": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "info",
+              "warn",
+              "bad",
+              "muted"
+            ],
+            "title": "Tone"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tone",
+          "text"
+        ],
+        "title": "StatusLine",
+        "description": "The product's state in one plain phrase, shown once in its title row."
+      },
       "SwitchBackInput": {
         "properties": {
           "reason": {
@@ -14543,6 +15029,119 @@
         "type": "object",
         "title": "TimeSplit",
         "description": "Seconds of run time in the window, by who the change was waiting on."
+      },
+      "TimelineEntry": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "released",
+              "rolled_back",
+              "switched_back",
+              "rollback_failed",
+              "incident_opened",
+              "incident_step",
+              "restored",
+              "resolved",
+              "recovered"
+            ],
+            "title": "Kind"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "info",
+              "warn",
+              "bad",
+              "muted"
+            ],
+            "title": "Tone",
+            "default": "info"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "technical": {
+            "type": "string",
+            "title": "Technical",
+            "default": ""
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "incident": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "kind",
+          "title"
+        ],
+        "title": "TimelineEntry",
+        "description": "One entry on a product's release and incident timeline (`timeline.of_product`, pure): a version\ngoing live, a rollback, or an incident milestone. `title` and `detail` are plain words for anyone;\n`technical` carries the engineering detail the Advanced view adds."
       },
       "ToolFindingView": {
         "properties": {

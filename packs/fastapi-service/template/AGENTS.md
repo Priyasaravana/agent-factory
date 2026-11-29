@@ -14,9 +14,13 @@ Verify, Package and Deploy stations depend on them.
 - `tests/acceptance/scenarios.yaml` — acceptance scenarios from Intake, each listing
   the requirements it `covers`. Turn each into at least one test in
   `tests/test_acceptance.py`.
-- `app/observability.py` — JSON logs with request ids, Prometheus `/metrics`,
-  OpenTelemetry tracing (on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set). Keep it wired
-  in `app/main.py`; log with `logging.getLogger(__name__)`, never `print`.
+- `app/observability.py` — JSON logs on the log contract (`telemetry/log-record.v1.json`,
+  the OpenTelemetry log data model, with request ids and trace ids), Prometheus `/metrics`,
+  OpenTelemetry tracing (exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) and the
+  redaction boundary. Keep it wired in `app/main.py`; log with `logging.getLogger(__name__)`,
+  never `print`; pass structured fields with `extra={"fields": {...}}`. Never log a header,
+  a query string, a password or a token: the boundary masks what it can and drops what it
+  can't vet. `telemetry/` is the factory's contract: don't edit it.
 - `tests/e2e/` — smoke tests against a running deployment (`E2E_BASE_URL`).
 - `.github/` — CI (same checks as the factory), CODEOWNERS, Dependabot.
 - `deploy/chart/` — Helm chart (app Deployment + Service + optional Ingress + Postgres).

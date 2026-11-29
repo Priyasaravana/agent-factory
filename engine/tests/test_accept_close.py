@@ -155,3 +155,21 @@ async def test_shutdown_lets_a_seal_under_way_finish(make_factory):
     await f.manager.shutdown()
     sealed = f.manager.ws.data_dir / "artifacts" / change.id / "events.jsonl"
     assert "change cancelled by human" in sealed.read_text()
+
+
+async def test_a_seal_that_outlasts_shutdown_offers_seal_again(make_factory, monkeypatch):
+    from agent_factory import evidence
+    from agent_factory.engine import pipeline
+
+    f = make_factory(FakeExecutor(fail_on=["make verify"] * 10))
+    change = f.manager.start_change(f.manager.create_product(PRODUCT))
+    assert await wait_run(f, change.id, 60) == ChangeStatus.held
+    monkeypatch.setattr(pipeline, "SEAL_SHUTDOWN_SECONDS", 0.05)
+
+    async def slow_seal(change, product):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(f.manager, "_seal", slow_seal)
+    f.manager.cancel(change.id)
+    await f.manager.shutdown()
+    assert evidence.seal_problem(f.store, change.id) == "the factory stopped before the evidence was sealed"

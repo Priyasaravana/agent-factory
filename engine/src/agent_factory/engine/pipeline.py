@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
-from agent_factory import blue_green, failures, ledger, pr_loop, rollback, validation, waiting
+from agent_factory import blue_green, failures, ledger, pr_loop, rollback, telemetry, validation, waiting
 from agent_factory.agents.runner import AgentRunner
 from agent_factory.config import Blueprint, FactoryConfig
 from agent_factory.engine import handoff
@@ -94,6 +94,19 @@ def _station_with(flow: WorkflowDoc, handler: str) -> str | None:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _requester_uid(requested_by: str | None, product: Product) -> str | None:
+    """The account id to record beside a change's requester (ADR-0052): the caller's when they are the requester,
+    the creator's when the factory starts a change on the creator's behalf, else none (a system requester)."""
+    from agent_factory.identity import current_identity
+
+    who = current_identity()
+    if requested_by is None or requested_by == who.user:
+        return who.uid or None
+    if requested_by == product.created_by:
+        return product.created_by_uid
+    return None
 
 
 def slugify(text: str) -> str:
@@ -185,9 +198,19 @@ class ChangeManager:
                 t.cancel()
         if seals:
             _, late = await asyncio.wait(seals, timeout=SEAL_SHUTDOWN_SECONDS)
+            from agent_factory.evidence import SEAL_FAILED
+
             for t in late:
-                log.warning("evidence seal %s did not finish before shutdown; Seal again is offered", t.get_name())
-                t.cancel()
+                t.cancel()  # publishing is synchronous, so a cancelled seal leaves the earlier one whole
+                change_id = t.get_name().removeprefix(SEAL_TASK)
+                reason = "the factory stopped before the evidence was sealed"
+                log.warning("evidence seal for %s did not finish before shutdown", change_id)
+                self.store.add_event(
+                    change_id,
+                    EventKind.decision,
+                    f"evidence not sealed: {reason}",
+                    data={SEAL_FAILED: {"reason": reason, "signer": "shutdown"}},
+                )  # so the change offers Seal again (`evidence.seal_problem`)
         await asyncio.gather(*tasks, return_exceptions=True)
 
     # ------------------------------------------------------------ products ---
@@ -556,13 +579,16 @@ class ChangeManager:
         kind: ChangeKind | None = None,
         source: ChangeSource = ChangeSource.ui,
         requested_by: str | None = None,
+        requested_by_uid: str | None = None,
         provided: dict[str, dict[str, Any]] | None = None,
         continues: PrContinuation | None = None,
     ) -> Change:
         """Start a change to a product (ADR-0030). The kind defaults to `new` for the
         first change and `feature` after it; the requester to the signed-in user. `provided`:
         entry artifacts from the org's own tools, by key (ADR-0039 §5). `continues`: a CI fix that
-        continues another change's pull request (`fix_ci`, J3)."""
+        continues another change's pull request (`fix_ci`, J3). `requested_by_uid`: the requester's account id
+        when the factory starts a change on someone's behalf (a continuation started by itself), else worked out
+        from the caller (`_requester_uid`)."""
         from agent_factory.identity import current_identity
 
         if product.retirement is not None:
@@ -618,6 +644,7 @@ class ChangeManager:
             kind=kind,
             source=source,
             requested_by=requested_by or current_identity().user,
+            requested_by_uid=requested_by_uid or _requester_uid(requested_by, product),
             provided=dict(provided or {}),
             continues=continues,
             created_at=now,
@@ -945,14 +972,26 @@ class ChangeManager:
             raise FactoryError(f"change is '{change.status}', not waiting for a change-risk approval")
         return change, change.risk_hold
 
-    def approve_risk(self, change_id: str, by: str, reason: str, now: datetime | None = None) -> Change:
+    def approve_risk(
+        self, change_id: str, by: str, reason: str, now: datetime | None = None, by_uid: str = ""
+    ) -> Change:
         """A second admin accepts the risky changes with a reason (ADR-0027). The
         requester may approve their own only as break-glass: allowed by config, after
         the cooling-off delay, and flagged in the evidence."""
         change, hold = self._awaiting_risk(change_id)
         policy = self.cfg.change_risk
         now = now or _now()
-        own = bool(hold.requested_by) and by == hold.requested_by
+        # the requester's own approval, by name or by account id (ADR-0052): either one makes it their own, so a
+        # rename never turns a self-approval into a second person's
+        # A hold persisted before the requester was recorded on it named the product's creator, so the change's
+        # own requester is checked too: either record makes the approval the approver's own.
+        own = any(
+            (bool(name) and by == name) or (bool(uid) and bool(by_uid) and by_uid == uid)
+            for name, uid in (
+                (hold.requested_by, hold.requested_by_uid),
+                (change.requested_by, change.requested_by_uid),
+            )
+        )
         if own:
             if not policy.break_glass:
                 raise FactoryError("you asked for this change, so another admin must approve it (break-glass is off)")
@@ -1262,12 +1301,14 @@ class ChangeManager:
             feedback=items,
         )
         requester = (original.requested_by or by) if auto else by
+        requester_uid = original.requested_by_uid if auto and original.requested_by else None
         change = self.start_change(
             product,
             change_request=pr_loop.feedback_request(pr, items, original.id),
             kind=original.kind,
             source=ChangeSource.review,
             requested_by=requester,
+            requested_by_uid=requester_uid,
             workflow_id=original.workflow_id,
             continues=cont,
         )
@@ -1324,12 +1365,14 @@ class ChangeManager:
             auto=auto,
         )
         requester = (original.requested_by or by) if auto else by
+        requester_uid = original.requested_by_uid if auto and original.requested_by else None
         change = self.start_change(
             product,
             change_request=pr_loop.fix_request(pr, original.id),
             kind=original.kind,
             source=ChangeSource.ci,
             requested_by=requester,
+            requested_by_uid=requester_uid,
             workflow_id=original.workflow_id,
             continues=cont,
         )
@@ -1496,7 +1539,9 @@ class ChangeManager:
                         )
                         self.store.add_event(change.id, EventKind.status, change.summary)
                     else:
-                        await self._drive(change, product)
+                        # one trace per change, every run of it (telemetry plan §5)
+                        with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change):
+                            await self._drive(change, product)
                 except Exception as exc:  # noqa: BLE001 - engine faults become a visible failure
                     trace = traceback.format_exc()[-4000:]
                     change.status = ChangeStatus.failed
@@ -1692,7 +1737,8 @@ class ChangeManager:
 
         cost = change.cost_usd
         try:
-            await run_retro(self, change, product)
+            with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change, "retro"):
+                await run_retro(self, change, product)
         except Exception as exc:  # noqa: BLE001 - a failed retro is logged, never raised into the change
             self.store.add_event(change.id, EventKind.log, f"retro failed: {type(exc).__name__}: {exc}")
         if change.cost_usd != cost:
@@ -1705,7 +1751,8 @@ class ChangeManager:
 
         cost = change.cost_usd
         try:
-            await run_suggestions(self, change, product)
+            with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change, "suggest"):
+                await run_suggestions(self, change, product)
         except Exception as exc:  # noqa: BLE001 - a failed suggestion is logged, never raised into the change
             self.store.add_event(change.id, EventKind.log, f"next features failed: {type(exc).__name__}: {exc}")
         if change.cost_usd != cost:
@@ -1886,23 +1933,31 @@ class ChangeManager:
             if missing := handoff.missing_needs(ctx):  # the station contract's inputs (ADR-0037)
                 change.attempts[sid] -= 1
                 return self._hold(change, sid, f"missing input artifact(s): {', '.join(missing)}")
-            try:
-                result = await STATIONS[handler](ctx)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                result = StationResult(StationOutcome.failed, f"station crashed: {exc}", traceback.format_exc()[-3000:])
-            if ctx.stop is not None and result.outcome != StationOutcome.passed:
-                # an infra failure retries didn't cure, a decision or a time limit (ADR-0043): never
-                # the repair station's to fix
-                return self._hold_stop(change, sid, ctx.stop, result)
-            if result.outcome == StationOutcome.passed and (bad := await handoff.record_gives(ctx, result.summary)):
-                # an output that fails its schema fails its station (ADR-0037 §2)
-                result = StationResult(
-                    StationOutcome.failed,
-                    f"{sid} gave an invalid artifact",
-                    "Artifact check failed:\n" + "\n".join(bad),
-                )
+            started = time.monotonic()
+            with telemetry.traces.station_span(sid, handler, change.attempts[sid]) as span:
+                try:
+                    result = await STATIONS[handler](ctx)
+                except asyncio.CancelledError:
+                    telemetry.traces.set_outcome(span, "cancelled")
+                    telemetry.METRICS.station(handler, "cancelled", time.monotonic() - started)
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    result = StationResult(
+                        StationOutcome.failed, f"station crashed: {exc}", traceback.format_exc()[-3000:]
+                    )
+                stop = ctx.stop if result.outcome != StationOutcome.passed else None
+                if result.outcome == StationOutcome.passed and (bad := await handoff.record_gives(ctx, result.summary)):
+                    # An output that fails its schema fails its station (ADR-0037 §2).
+                    result = StationResult(
+                        StationOutcome.failed,
+                        f"{sid} gave an invalid artifact",
+                        "Artifact check failed:\n" + "\n".join(bad),
+                    )
+                outcome = str(StationOutcome.held if stop is not None else result.outcome)
+                telemetry.traces.set_outcome(span, outcome)
+            telemetry.METRICS.station(handler, outcome, time.monotonic() - started)
+            if stop is not None:
+                return self._hold_stop(change, sid, stop, result)
             self.store.add_event(
                 change.id,
                 EventKind.station_finished,
@@ -2031,13 +2086,15 @@ class ChangeManager:
             if result.outcome == StationOutcome.needs_approval:
                 change.attempts[sid] -= 1  # waiting for a person is not an attempt
                 change.status = ChangeStatus.awaiting_risk_approval
-                product_now = self.store.get_product(change.product_id) or product
+                # the hold names the change's requester, not the product's creator: a follow-up change asked
+                # for by another admin is theirs, so they never count as its independent approver (ADR-0027)
                 change.risk_hold = RiskHold(
                     digest=result.approval_digest or "",
                     station=sid,
                     since=_now(),
                     findings=result.approval_findings,
-                    requested_by=product_now.created_by,
+                    requested_by=change.requested_by,
+                    requested_by_uid=change.requested_by_uid,
                 )
                 change.last_failure = result.failure_evidence
                 change.summary = result.summary

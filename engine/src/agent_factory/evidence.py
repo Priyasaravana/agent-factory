@@ -335,6 +335,12 @@ def _pack_facts(cfg: Any, blueprint: str) -> dict[str, Any] | None:
     return pack.evidence() if pack is not None else None
 
 
+def _trace_id(store: Any, change_id: str) -> str:
+    from agent_factory import telemetry
+
+    return telemetry.traces.hex_trace_id(telemetry.traces.trace_id_for(telemetry.factory_id(store), change_id))
+
+
 async def seal(mgr: Any, change: Any, product: Any) -> str:
     """Write events.jsonl, the spec snapshot, manifest.json and SHA256SUMS for this
     run as it stands now, and record the manifest's digest in the event log."""
@@ -388,6 +394,8 @@ async def seal(mgr: Any, change: Any, product: Any) -> str:
         "events": len(events),
         # the artifact ledger (ADR-0037): ledger.json is hashed with the other files
         "artifacts": Ledger(folder).summary(),
+        # the change's trace (telemetry plan §7): evidence and traces join on it; added keys keep schema v1
+        "telemetry": {"trace_id": _trace_id(mgr.store, change.id)},
     }
     updates[PILLAR_INDEX] = (json.dumps(build_pillar_index(folder, tuple(updates)), indent=2) + "\n").encode()
     manifest = build_manifest(folder, facts, datetime.now(UTC), updates)

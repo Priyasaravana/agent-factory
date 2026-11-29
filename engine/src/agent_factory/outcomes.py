@@ -407,7 +407,8 @@ def _effort(f: Facts) -> list[StationEffort]:
 
 
 # ------------------------------------------------------------------- gather --
-def gather(store: StateStore, days: int, now: datetime | None = None) -> Facts:
+def gather_deliveries(store: StateStore, days: int, now: datetime | None = None) -> Facts:
+    """Read recorded delivery times and their changes without loading unrelated Outcomes evidence."""
     now = now or datetime.now(UTC)
     # evaluation products (ADR-0025) measure workflow versions, not the factory's real work;
     # assessments of existing repos (ADR-0031) deliver a report, not software
@@ -421,6 +422,12 @@ def gather(store: StateStore, days: int, now: datetime | None = None) -> Facts:
             t = store.first_event_time(r.id, DELIVERED_EVENT)
             if t:
                 f.delivered_fallback[r.id] = t
+    return f
+
+
+def gather(store: StateStore, days: int, now: datetime | None = None) -> Facts:
+    f = gather_deliveries(store, days, now)
+    products, changes = f.products, f.changes
     latest: dict[str, Change] = {}
     for r in changes:
         if r.product_id in products and not products[r.product_id].archived_at and delivered_at(r, f):

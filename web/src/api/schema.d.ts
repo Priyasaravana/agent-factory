@@ -580,6 +580,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/products/{product_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the release and incident timeline, newest first), and the one thing to do next
+         * @description The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the release and incident timeline, newest first), and the one thing to do next
+         */
+        get: operations["get_product_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a new product usually takes, from this factory's own recent deliveries (never a guess)
+         * @description What a new product usually takes, from this factory's own recent deliveries (never a guess)
+         */
+        get: operations["get_estimate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/products/{product_id}/decommission": {
         parameters: {
             query?: never;
@@ -2559,6 +2599,49 @@ export interface components {
             iteration: number;
         };
         /**
+         * AuditDeliveryView
+         * @description Where the audit log goes and how delivery stands (ADR-0053): never a credential or event content.
+         */
+        AuditDeliveryView: {
+            /** Sink */
+            sink: string;
+            /**
+             * Destination
+             * @default
+             */
+            destination: string;
+            /**
+             * Transport
+             * @default
+             */
+            transport: string;
+            /**
+             * Guarantee
+             * @default
+             */
+            guarantee: string;
+            /**
+             * State
+             * @default
+             */
+            state: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Delivered */
+            delivered?: number | null;
+            /** Failures */
+            failures?: number | null;
+            /** Lag */
+            lag?: number | null;
+            /** Last Seq */
+            last_seq?: number | null;
+            /** Last Ok At */
+            last_ok_at?: string | null;
+        };
+        /**
          * AvailabilityInput
          * @description Tighten the product's availability target: the share of health checks that must answer,
          *     and optionally the share of requests that may fail with a server error.
@@ -2722,6 +2805,8 @@ export interface components {
             source: components["schemas"]["ChangeSource"];
             /** Requested By */
             requested_by?: string | null;
+            /** Requested By Uid */
+            requested_by_uid?: string | null;
             /** Attempts */
             attempts?: {
                 [key: string]: number;
@@ -3463,6 +3548,8 @@ export interface components {
             ui_slots?: {
                 [key: string]: string;
             };
+            /** Audit */
+            audit?: components["schemas"]["AuditDeliveryView"][];
         };
         /**
          * EntryArtifactView
@@ -3492,6 +3579,25 @@ export interface components {
             };
             /** Blueprints */
             blueprints?: string[];
+        };
+        /**
+         * EstimateView
+         * @description What a new product usually takes, from the factory's own recent deliveries (UI-14); never a guess.
+         */
+        EstimateView: {
+            /** Mode */
+            mode: string;
+            /**
+             * Deliveries
+             * @default 0
+             */
+            deliveries: number;
+            /** Minutes */
+            minutes?: number | null;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /** Text */
+            text: string;
         };
         /**
          * EvalCase
@@ -3808,6 +3914,21 @@ export interface components {
             /** Points */
             points?: string[];
         };
+        /**
+         * FactoryStatus
+         * @description The shell's one health dot (UI-01): ready, or how many things to check, in plain words.
+         */
+        FactoryStatus: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "check" | "blocked";
+            /** Text */
+            text: string;
+            /** Problems */
+            problems?: string[];
+        };
         /** Feedback */
         Feedback: {
             /** Id */
@@ -3939,6 +4060,32 @@ export interface components {
             /** Hint */
             hint: string;
         };
+        /**
+         * HealthLine
+         * @description One line of a product's health card: the app, or its telemetry, judged apart so a collector
+         *     outage never reads as an app outage (ui-redesign.md, the product health card).
+         */
+        HealthLine: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "healthy" | "degraded" | "down" | "recovering" | "unknown" | "not_live" | "off";
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "ok" | "info" | "warn" | "bad" | "muted";
+            /** Text */
+            text: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Verified At */
+            verified_at?: string | null;
+        };
         /** HealthView */
         HealthView: {
             /** Status */
@@ -3963,6 +4110,12 @@ export interface components {
              * @default unknown
              */
             preflight: string;
+            /**
+             * Sign In
+             * @default false
+             */
+            sign_in: boolean;
+            summary?: components["schemas"]["FactoryStatus"] | null;
         };
         /** HistoryEntry */
         HistoryEntry: {
@@ -4868,6 +5021,8 @@ export interface components {
             repo_source?: string | null;
             /** Created By */
             created_by?: string | null;
+            /** Created By Uid */
+            created_by_uid?: string | null;
             /** Owner */
             owner?: string | null;
             /** Archived At */
@@ -4899,6 +5054,24 @@ export interface components {
             feedback: components["schemas"]["Feedback"][];
             spend?: components["schemas"]["ProductSpend"];
         };
+        /** ProductHealth */
+        ProductHealth: {
+            app: components["schemas"]["HealthLine"];
+            telemetry: components["schemas"]["HealthLine"];
+            /**
+             * Confirmed Live
+             * @default false
+             */
+            confirmed_live: boolean;
+            /** Version */
+            version?: number | null;
+            /** Version Text */
+            version_text?: string | null;
+            /** Released At */
+            released_at?: string | null;
+            /** Affected Version */
+            affected_version?: number | null;
+        };
         /**
          * ProductHistory
          * @description A product's full history, from its first request to its decommission (J5), built from what
@@ -4918,6 +5091,22 @@ export interface components {
             retired: boolean;
             /** Record Sha256 */
             record_sha256?: string | null;
+        };
+        /**
+         * ProductOverview
+         * @description The product page's three answers (ui-redesign.md): is it healthy, what changed, what next.
+         *     Everything here is decided by the engine; the page only shows it.
+         */
+        ProductOverview: {
+            /** Product Id */
+            product_id: string;
+            status: components["schemas"]["StatusLine"];
+            health: components["schemas"]["ProductHealth"];
+            next?: components["schemas"]["AttentionItem"] | null;
+            /** More */
+            more?: components["schemas"]["AttentionItem"][];
+            /** Timeline */
+            timeline?: components["schemas"]["TimelineEntry"][];
         };
         /**
          * ProductOwnerInput
@@ -5521,6 +5710,8 @@ export interface components {
             findings: number;
             /** Requested By */
             requested_by?: string | null;
+            /** Requested By Uid */
+            requested_by_uid?: string | null;
         };
         /** RoadmapRowView */
         RoadmapRowView: {
@@ -5988,6 +6179,19 @@ export interface components {
             gives?: string[];
         };
         /**
+         * StatusLine
+         * @description The product's state in one plain phrase, shown once in its title row.
+         */
+        StatusLine: {
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "ok" | "info" | "warn" | "bad" | "muted";
+            /** Text */
+            text: string;
+        };
+        /**
          * SwitchBackInput
          * @description Switch users back to the kept colour, saying why.
          */
@@ -6038,6 +6242,52 @@ export interface components {
              * @default 0
              */
             suspended_s: number;
+        };
+        /**
+         * TimelineEntry
+         * @description One entry on a product's release and incident timeline (`timeline.of_product`, pure): a version
+         *     going live, a rollback, or an incident milestone. `title` and `detail` are plain words for anyone;
+         *     `technical` carries the engineering detail the Advanced view adds.
+         */
+        TimelineEntry: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "released" | "rolled_back" | "switched_back" | "rollback_failed" | "incident_opened" | "incident_step" | "restored" | "resolved" | "recovered";
+            /**
+             * Tone
+             * @default info
+             * @enum {string}
+             */
+            tone: "ok" | "info" | "warn" | "bad" | "muted";
+            /** Title */
+            title: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Technical
+             * @default
+             */
+            technical: string;
+            /** By */
+            by?: string | null;
+            /** Change Id */
+            change_id?: string | null;
+            /** Version */
+            version?: number | null;
+            /** Incident */
+            incident?: string | null;
+            /** Evidence */
+            evidence?: string | null;
         };
         /** ToolFindingView */
         ToolFindingView: {
@@ -7654,6 +7904,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_product_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_estimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateView"];
                 };
             };
         };
