@@ -402,6 +402,12 @@
   per address, fixed `sso_error` codes only, log text through `_clean`. A provider may offer `available()` (the
   live licence), asked before listing, start and callback. Auth mounts only `.secrets/auth/`, never the factory's tokens. Tests in
   `auth/tests/test_sso.py` (core, fake provider) and `licensed/tests/test_oidc.py` (a fake identity provider).
+  SAML (ADR-0052 amendment 2, `licensed/…/sso/saml.py`): an identity provider's form post to `/auth/sso/{id}/callback`
+  decides nothing; the core holds it against a pending state of that provider (once, bounded) and bounces to the same
+  path by GET, checked like any callback. That path alone takes cross-site POSTs in nginx. Signatures are checked only
+  by signxml, at a fixed place (child of the Response or the Assertion), and every value is read from the signed
+  element; one assertion per document, no DTD, no comments in the assertion. Tests in `licensed/tests/test_saml.py`
+  (a fake identity provider that signs real assertions).
 - Record significant decisions as ADRs in `docs/adr/`. Every ADR has a **Best practices** section mapping the decision to
   `docs/practices.md` (from ADR-0041 on); update practices.md in the same change when a decision
   closes or opens an item there.
