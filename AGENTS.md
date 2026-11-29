@@ -330,6 +330,13 @@
   (error, warn, info, debug) from the pure `levels.level_of` (`Event.level`). Decide these in the engine,
   never in the page; a new status, hold or event shape gets its case in `tests/test_attention.py` or
   `tests/test_levels.py`.
+  The redesigned UI (plans/ui-redesign.md) reads the same way: the product page's status phrase, health card (app
+  and telemetry apart), one primary action and release/incident timeline come from `overview.py` and the pure
+  `timeline.of_product` (`GET /api/products/{id}/overview`), the shell's health dot from `HealthView.summary`, the
+  estimate under Create from `GET /api/estimate`. Simple is the default and uses plain words only;
+  "Show engineering details" (`web/src/simple.tsx`) reveals detail in place, never a pending action.
+  `web/e2e/ui_redesign.py` (CI `e2e`) checks phone fit at 390 and 320 px, light and dark, the plain-words list and
+  one primary action; a new page joins its list.
 - Run and maintain, then retire (J4, J5, ADR-0049): what running a stack takes is the pack's `stack.operate`
   (availability target, metrics, data commands naming `{database}`, upkeep check). The Operate watch
   (`engine/operations.py`) reads live factory-built products read-only, never while a change deploys, and keeps
@@ -398,3 +405,15 @@
 - Record significant decisions as ADRs in `docs/adr/`. Every ADR has a **Best practices** section mapping the decision to
   `docs/practices.md` (from ADR-0041 on); update practices.md in the same change when a decision
   closes or opens an item there.
+- SIEM delivery and the account id (ADR-0053): the `siem` audit file is the record and the queue; each destination
+  (`licensed/…/siem/delivery.py`: HTTPS NDJSON or Splunk HEC, syslog over TLS) has a cursor and ships lines byte for
+  byte, in order, in its own thread, asking `licence.Live` before every batch; a failure is counted
+  and retried, never in a change's way, and its reason is a status code or exception type, never a body or token.
+  HTTPS advances on the collector's explicit acceptance (HEC: an integer `code` 0). Syslog advances on a socket
+  write and reports best-effort sends. `agent-factory-siem verify` checks an export's chain and verifies
+  completeness against an expected start (`--from-genesis` or `--from-seq`) and end (`--through`,
+  `--checkpoint`, or a readable `--record`). A risk hold names the change's requester. A sink may report `status()` (`Registry.audit_status`, shown
+  on the Edition card). The engine reads `X-Auth-Uid` only with the gateway proof; records that name a person keep
+  the id beside the name (`created_by_uid`, `requested_by_uid`), and checks of "is this the same person" go through
+  `identity.is_person`, never a bare name comparison. Tests in `licensed/tests/test_siem_delivery.py` and
+  `engine/tests/test_identity.py`.

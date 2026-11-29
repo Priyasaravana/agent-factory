@@ -6,9 +6,9 @@ const KEY = "factory-theme";
 function read(): Theme {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" || v === "system" ? v : "dark";
+    return v === "light" || v === "dark" || v === "system" ? v : "system";
   } catch {
-    return "dark";
+    return "system";
   }
 }
 
@@ -17,7 +17,7 @@ function apply(t: Theme) {
   document.documentElement.classList.toggle("dark", dark);
 }
 
-const Ctx = createContext<{ theme: Theme; setTheme: (t: Theme) => void }>({ theme: "dark", setTheme: () => {} });
+const Ctx = createContext<{ theme: Theme; setTheme: (t: Theme) => void }>({ theme: "system", setTheme: () => {} });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(read);

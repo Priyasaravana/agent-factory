@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,14 +37,13 @@ function save(id: string, open: boolean) {
 /** Open the panel with this id (or element id) and scroll it into view. */
 export function openPanel(id: string) {
   window.dispatchEvent(new CustomEvent(OPEN_ONE, { detail: id }));
-  // after React has opened it
-  window.setTimeout(() => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      el.querySelector<HTMLElement>("[data-panel-toggle]")?.focus({ preventScroll: true });
-    }
-  }, 60);
+  const el = document.getElementById(id);
+  if (el) {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    const focus = el.querySelector<HTMLElement>("[data-panel-toggle]") ?? el;
+    if (focus === el && !el.hasAttribute("tabindex")) el.tabIndex = -1;
+    focus.focus({ preventScroll: true });
+  }
 }
 
 /** Open or close every panel on the page. */
@@ -93,7 +92,7 @@ export function Panel({
   useEffect(() => {
     if (attention) setOpenState(true);
   }, [attention]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const one = (e: Event) => {
       if ((e as CustomEvent<string>).detail === id) setOpenState(true);
     };
@@ -137,7 +136,7 @@ export function Panel({
             )}
           />
           {icon && <span className="mt-0.5 shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>}
-          <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5 [overflow-wrap:anywhere] [&_.pill]:max-w-full [&_.pill]:whitespace-normal">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">{title}</span>
             {summary && <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{summary}</span>}
           </span>

@@ -49,6 +49,7 @@ import StatusPill from "./StatusPill";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Panel, setAllPanels } from "./ui/panel";
+import { useAdvanced } from "../simple";
 
 /** Stopped short of done, waiting for a person or the clock: the hold panel explains and resumes. */
 const STOPPED = new Set(["held", "interrupted", "paused_limits"]);
@@ -71,6 +72,7 @@ export default function ChangePanel({
   simple?: boolean;
 }) {
   const qc = useQueryClient();
+  const { setAdvanced } = useAdvanced();
   const change = useQuery({
     queryKey: ["change", changeId],
     queryFn: () =>
@@ -143,14 +145,14 @@ export default function ChangePanel({
             feedback={feedbackFix ?? null}
             canFix={canSteer && !archived}
           />
-          <a
+          {!simple && <a
             className="pill muted no-underline"
             href={`/workflows/${r.workflow_id ?? ""}`}
             title="The lane this change runs on, and the version it is pinned to (a later restore or publish doesn't change it)"
             data-testid="change-lane"
           >
             Lane: {r.workflow_id ?? "workflow"} v{r.workflow_version}
-          </a>
+          </a>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -269,7 +271,7 @@ export default function ChangePanel({
             risk={risk}
           />
         )}
-        {r.summary && !STOPPED.has(r.status) && (
+        {r.summary && !STOPPED.has(r.status) && !simple && (
           <p className="m-0 text-sm text-muted-foreground">{r.summary}</p>
         )}
         {r.status === "running" && r.validation && !r.validation.removed_at && (
@@ -394,8 +396,15 @@ export default function ChangePanel({
         )}
         {simple ? (
           <p className="m-0 text-sm text-muted-foreground" data-testid="more-in-advanced">
-            Decisions, the spec, quality pillars, screenshots, tools, agent calls and evidence are in the{" "}
-            <a href="?view=advanced#change">Advanced</a> view.
+            The decisions, the spec, screenshots, the checks that ran and the signed record are shown with{" "}
+            <button
+              type="button"
+              onClick={() => setAdvanced(true)}
+              className="h-auto bg-transparent p-0 font-normal text-primary shadow-none hover:underline hover:brightness-100"
+            >
+              engineering details
+            </button>{" "}
+            on.
           </p>
         ) : (
           <>

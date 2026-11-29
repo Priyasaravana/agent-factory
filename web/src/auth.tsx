@@ -37,7 +37,21 @@ export async function authFetch<T>(
   return body as T;
 }
 
+/** Whether people sign in on this factory, as the engine says (UI-04); null when the engine can't say. */
+async function signInOn(): Promise<boolean | null> {
+  try {
+    const res = await fetch("/api/health", { credentials: "same-origin" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { sign_in?: boolean };
+    return typeof body.sign_in === "boolean" ? body.sign_in : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadMe(): Promise<AuthState> {
+  // local mode (sign-in off): there is no auth service to ask, so don't (no console error on every page)
+  if ((await signInOn()) === false) return { kind: "open" };
   try {
     return { kind: "signed-in", me: await authFetch<Me>("/auth/me") };
   } catch (e) {

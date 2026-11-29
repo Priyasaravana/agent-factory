@@ -268,12 +268,12 @@ RISKY = {
 }
 
 
-async def _held(make_factory, created_by: str = "priya"):  # noqa: ANN202
+async def _held(make_factory, created_by: str = "priya", requested_by: str | None = None):  # noqa: ANN202
     f = make_factory(agents=FakeAgentRunner(risky_once=dict(RISKY)))
     product = f.manager.create_product(PRODUCT)
     product.created_by = created_by
     f.store.save_product(product)
-    change = f.manager.start_change(product)
+    change = f.manager.start_change(product, requested_by=requested_by or created_by)
     assert await wait_run(f, change.id) == ChangeStatus.awaiting_risk_approval
     return f, product, f.store.get_change(change.id)
 
@@ -320,6 +320,39 @@ async def test_break_glass_can_be_turned_off(make_factory) -> None:
     later = change.risk_hold.since + timedelta(days=1)
     with pytest.raises(FactoryError, match="another admin must approve"):
         f.manager.approve_risk(change.id, "saravana", "I own this and accept the risk", now=later)
+
+
+async def test_a_follow_up_asked_for_by_another_admin_is_theirs_to_not_approve(make_factory) -> None:
+    """The hold names the change's requester, not the product's creator: an admin who asked for a follow-up
+    change on someone else's product is not its independent approver (break-glass off)."""
+    f, product, change = await _held(make_factory, created_by="priya", requested_by="saravana")
+    assert change.risk_hold.requested_by == "saravana"
+    f.cfg.change_risk.break_glass = False
+    later = change.risk_hold.since + timedelta(days=1)
+    with pytest.raises(FactoryError, match="another admin must approve"):
+        f.manager.approve_risk(change.id, "saravana", "looks fine to me", now=later)
+    f.manager.approve_risk(change.id, "priya", "the creator is a second admin here", now=later)
+    assert await wait_run(f, change.id) == ChangeStatus.awaiting_feedback
+
+
+async def test_a_hold_persisted_with_the_creator_still_checks_the_change_requester(make_factory) -> None:
+    f, product, change = await _held(make_factory, created_by="priya", requested_by="saravana")
+    change.risk_hold.requested_by, change.risk_hold.requested_by_uid = "priya", None  # as the older code wrote it
+    f.store.save_change(change)
+    f.cfg.change_risk.break_glass = False
+    with pytest.raises(FactoryError, match="another admin must approve"):
+        f.manager.approve_risk(change.id, "saravana", "looks fine", now=change.risk_hold.since + timedelta(days=1))
+
+
+async def test_a_requester_renamed_since_asking_is_still_the_requester(make_factory) -> None:
+    f, product, change = await _held(make_factory, created_by="priya", requested_by="saravana")
+    change.requested_by_uid = change.risk_hold.requested_by_uid = "c" * 32
+    f.store.save_change(change)
+    f.cfg.change_risk.break_glass = False
+    with pytest.raises(FactoryError, match="another admin must approve"):
+        f.manager.approve_risk(
+            change.id, "saravana.r", "renamed", now=change.risk_hold.since + timedelta(days=1), by_uid="c" * 32
+        )
 
 
 async def test_sent_back_the_change_is_fixed_and_checked_again(make_factory) -> None:

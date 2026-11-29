@@ -418,8 +418,8 @@ function Weekly({ weeks }: { weeks: Week[] }) {
           </CardDescription>
         </div>
       </CardHeader>
-      <CardContent className="grid gap-2">
-        <div ref={box} className="w-full">
+      <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        <div ref={box} className="w-full min-w-0">
           <svg
             width={W}
             height={H}
@@ -496,7 +496,7 @@ function Weekly({ weeks }: { weeks: Week[] }) {
             })}
           </svg>
         </div>
-        <details className="text-sm">
+        <details className="min-w-0 overflow-x-auto text-sm">
           <summary className="cursor-pointer text-xs text-muted-foreground">
             Show as table
           </summary>

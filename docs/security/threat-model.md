@@ -21,6 +21,12 @@ It is structured on the [OWASP Top 10 for Agentic Applications (2026)](https://g
   must never see.
 - **Boundaries:**
   - browser → gateway (auth) → engine;
+  - factory audit record → external SIEM collector (ADR-0053). Audit records are confidential because they
+    include account identifiers and product activity. The operator approves collector destinations, residency
+    and retention. Disclosed credentials or misdirected records have high impact. Transport controls include
+    verified TLS, redirect refusal and mounted credentials. A missing audit batch also has high impact.
+    HTTPS advances after acceptance, syslog status reports best-effort sends, and operators can reconcile
+    an export using a trusted record or checkpoint and an explicit sequence range.
   - engine → sandbox (untrusted);
   - sandbox → egress allowlist → internet;
   - engine → dind (privileged);

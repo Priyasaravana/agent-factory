@@ -34,7 +34,7 @@ from agent_factory.attention import pending_actions, product_actions
 from agent_factory.engine.pipeline import FEEDBACK_OPEN, FactoryError, InvalidRequestError
 from agent_factory.engine.workflows import WorkflowError
 from agent_factory.github import Fetched, GitHubError, fetch_dir
-from agent_factory.identity import current_identity
+from agent_factory.identity import current_identity, is_person
 from agent_factory.models import (
     AcceptInput,
     ActivateInput,
@@ -47,6 +47,7 @@ from agent_factory.models import (
     AssessmentView,
     AssignWorkflowInput,
     AttentionItem,
+    AuditDeliveryView,
     AvailabilityInput,
     AvailabilityTarget,
     BlueprintUse,
@@ -77,6 +78,7 @@ from agent_factory.models import (
     EditionView,
     EntryArtifactView,
     EnvironmentView,
+    EstimateView,
     EvalRun,
     EvalSuiteInput,
     Event,
@@ -90,6 +92,7 @@ from agent_factory.models import (
     FromGitHubInput,
     FromTemplateInput,
     HealthView,
+    IncidentResponse,
     InstallSkillInput,
     IntegrationView,
     LaneView,
@@ -106,6 +109,7 @@ from agent_factory.models import (
     Product,
     ProductDetail,
     ProductHistory,
+    ProductOverview,
     ProductOwnerInput,
     ProductSourceInput,
     ProductSpend,
@@ -258,15 +262,21 @@ def _station_views(f: Factory, change: Change, workflow_id: str) -> list[Station
 # ---------------------------------------------------------------- actions --
 @action("get_health", "Factory health and readiness", "GET", "/api/health")
 def get_health(f: Factory) -> HealthView:
+    from agent_factory.overview import factory_status
+
+    mode, model_auth = f.settings.factory_mode, f.settings.model_auth_configured()
+    sandbox, preflight = _sandbox_state(f), _preflight_state(f)
     return HealthView(
         status="ok",
-        mode=f.settings.factory_mode,
-        model_auth=f.settings.model_auth_configured(),
+        mode=mode,
+        model_auth=model_auth,
         github=_publish_token_available(f),
         active_changes=f.manager.active_count(),
-        sandbox=_sandbox_state(f)[0],
-        sandbox_detail=_sandbox_state(f)[1],
-        preflight=_preflight_state(f),
+        sandbox=sandbox[0],
+        sandbox_detail=sandbox[1],
+        preflight=preflight,
+        sign_in=f.settings.auth_mode == "gateway",
+        summary=factory_status(mode, model_auth, preflight, sandbox[0]),
     )
 
 
@@ -331,7 +341,7 @@ def list_products(f: Factory, include_archived: bool = False) -> list[Product]:
 async def create_product(f: Factory, body: CreateProductInput) -> ProductDetail:
     await _gate(f, body.blueprint, "product")
     product = f.manager.create_product(body)
-    product.created_by = current_identity().user
+    product.created_by, product.created_by_uid = current_identity().user, current_identity().uid or None
     f.store.save_product(product)
     f.manager.start_change(product)
     return get_product(f, product.id)
@@ -348,7 +358,7 @@ async def create_product(f: Factory, body: CreateProductInput) -> ProductDetail:
 async def onboard_repo(f: Factory, body: OnboardRepoInput) -> ProductDetail:
     await _gate(f, f.cfg.existing_repos.blueprint, "product")
     product = f.manager.onboard_repo(body)
-    product.created_by = current_identity().user
+    product.created_by, product.created_by_uid = current_identity().user, current_identity().uid or None
     f.store.save_product(product)
     f.manager.start_change(product)
     return get_product(f, product.id)
@@ -1070,6 +1080,65 @@ def get_product_history(f: Factory, product_id: str) -> ProductHistory:
 
 
 @action(
+    "get_product_overview",
+    "The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the "
+    "release and incident timeline, newest first), and the one thing to do next",
+    "GET",
+    "/api/products/{product_id}/overview",
+)
+def get_product_overview(f: Factory, product_id: str) -> ProductOverview:
+    from agent_factory import overview, timeline
+
+    product = f.store.get_product(product_id)
+    if product is None or not overview.scope_ok(product):
+        raise FactoryError("product not found")
+    changes = f.store.list_changes(product_id)
+    ids = [c.id for c in changes]
+    version_of = {c.id: c.iteration for c in changes}
+    seals: dict[str, str] = {}
+    for c in changes:
+        seal = evidence.latest_seal(f.store, c.id)
+        if seal and seal.get("sha256"):
+            seals[c.id] = str(seal["sha256"])
+    ops = None
+    responses: list[IncidentResponse] = []
+    if product.target != ProductTarget.repo and not product.archived_at:
+        ops = f.manager.operations.view(product)
+        responses = ops.responses
+    entries = timeline.of_product(
+        f.store.events_with_key(ids, "release"),
+        f.store.events_with_key(ids, "rollback"),
+        f.store.list_operations(product.id, None, 500),
+        version_of,
+        seals,
+    )
+    first, rest = overview.primary(list_attention(f, product_id, include_optional=True))
+    health = overview.health(product, ops, responses, version_of)
+    return ProductOverview(
+        product_id=product.id,
+        status=overview.status_line(product, overview.newest(changes), confirmed_live=health.confirmed_live),
+        health=health,
+        next=first,
+        more=rest,
+        timeline=entries,
+    )
+
+
+@action(
+    "get_estimate",
+    "What a new product usually takes, from this factory's own recent deliveries (never a guess)",
+    "GET",
+    "/api/estimate",
+)
+async def get_estimate(f: Factory) -> EstimateView:
+    from agent_factory import overview
+    from agent_factory.outcomes import gather_deliveries
+
+    facts = await asyncio.to_thread(gather_deliveries, f.store, 90)
+    return overview.estimate(facts, f.settings.factory_mode)
+
+
+@action(
     "get_decommission_record",
     "A retired product's sealed decommission record, checked again against its manifest",
     "GET",
@@ -1507,7 +1576,8 @@ def _may_steer(f: Factory, product_id: str) -> None:
     product = f.store.get_product(product_id)
     if not product or who.is_admin or not product.created_by:
         return
-    if who.user not in (product.created_by, product.owner):
+    # the creator by account id when both ids are known (ADR-0052), else by name; the owner is named by name
+    if not (is_person(who, product.created_by, product.created_by_uid) or is_person(who, product.owner, None)):
         raise PermissionError("only the product's creator, its owner or an admin can do this")
 
 
@@ -1680,6 +1750,7 @@ def get_edition(f: Factory) -> EditionView:
         licence=reg.licence_now(),
         extensions=[ExtensionView(**vars(e)) for e in reg.loaded],
         ui_slots=dict(reg.ui_slots),
+        audit=[AuditDeliveryView.model_validate(r) for r in reg.audit_status()],
     )
 
 
@@ -1761,7 +1832,7 @@ async def approve_risk(f: Factory, change_id: str, body: RiskDecisionInput) -> C
     product = f.store.get_product(change.product_id)
     if product:
         await _gate(f, product.blueprint, "change")
-    return f.manager.approve_risk(change_id, current_identity().user, body.reason)
+    return f.manager.approve_risk(change_id, current_identity().user, body.reason, by_uid=current_identity().uid)
 
 
 @action(

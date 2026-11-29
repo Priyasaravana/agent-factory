@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Priyasaravana/agent-factory/schemas/telemetry/log-record.v1.json",
+  "title": "Agent Factory log record, version 1",
+  "description": "One JSON log line on the OpenTelemetry log data model (plans/telemetry-standards.md §1). The factory and every product it builds write it on stdout; the same record goes to OTLP when telemetry.logs.ingest is otlp. A breaking change is a new version, never an edit. Copies of this file ship in each stack pack's template (telemetry/log-record.v1.json) and must stay identical (engine/tests/test_log_contract.py).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["timestamp", "severity_text", "severity_number", "body", "resource", "attributes"],
+  "properties": {
+    "timestamp": {
+      "description": "When the event happened, RFC 3339 in UTC",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "severity_text": {"enum": ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"]},
+    "severity_number": {"type": "integer", "minimum": 1, "maximum": 24},
+    "body": {"type": "string", "maxLength": 8192},
+    "trace_id": {"type": "string", "pattern": "^(?!0{32})[0-9a-f]{32}$"},
+    "span_id": {"type": "string", "pattern": "^(?!0{16})[0-9a-f]{16}$"},
+    "trace_flags": {"type": "string", "pattern": "^[0-9a-f]{2}$"},
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service.name"],
+      "properties": {
+        "service.name": {"type": "string", "minLength": 1, "maxLength": 200},
+        "service.version": {"type": "string", "maxLength": 200},
+        "deployment.environment.name": {"type": "string", "maxLength": 200},
+        "agent_factory.factory.id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "agent_factory.product.id": {"type": "string", "maxLength": 200}
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$", "maxLength": 128},
+      "additionalProperties": {
+        "anyOf": [
+          {"type": "string", "maxLength": 8192},
+          {"type": "number"},
+          {"type": "boolean"},
+          {"type": "array", "maxItems": 64, "items": {"type": ["string", "number", "boolean"]}}
+        ]
+      }
+    }
+  },
+  "dependentRequired": {
+    "trace_id": ["span_id", "trace_flags"],
+    "span_id": ["trace_id"],
+    "trace_flags": ["trace_id"]
+  }
+}

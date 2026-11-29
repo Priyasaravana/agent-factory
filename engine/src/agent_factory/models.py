@@ -173,6 +173,9 @@ class Product(BaseModel):
     repo_ref: str | None = None  # an existing repo's branch (ADR-0031)
     repo_source: str | None = None  # the repository source that reaches it (ADR-0047); None: chosen at next use
     created_by: str | None = None
+    # the creator's immutable account id (ADR-0052, `X-Auth-Uid`): when both it and the caller's are known, the id
+    # decides who the creator is (`identity.is_person`), never the name. None on products from before it was recorded.
+    created_by_uid: str | None = None
     # the named owner, accountable for incidents, upkeep and retirement (master plan principle 7, §3J);
     # None: its creator. An admin can reassign it.
     owner: str | None = None
@@ -320,6 +323,7 @@ class Change(BaseModel):
     kind: ChangeKind = ChangeKind.new
     source: ChangeSource = ChangeSource.ui
     requested_by: str | None = None
+    requested_by_uid: str | None = None  # the requester's immutable account id (ADR-0052), when known
     attempts: dict[str, int] = Field(default_factory=dict)
     loops: int = 0
     change_request: str | None = None  # what was asked for this iteration (feedback, bug report, upkeep)
@@ -561,7 +565,8 @@ class RiskHold(BaseModel):
     station: str
     since: datetime
     findings: int
-    requested_by: str | None = None  # who asked for the change (the product's creator)
+    requested_by: str | None = None  # who asked for the change (`Change.requested_by`)
+    requested_by_uid: str | None = None  # their immutable account id (ADR-0052), when known
 
 
 class RiskApproval(BaseModel):
@@ -1078,6 +1083,25 @@ class ExtensionView(BaseModel):
     points: list[str] = Field(default_factory=list)
 
 
+class AuditDeliveryView(BaseModel):
+    """Where the audit log goes and how delivery stands (ADR-0053): never a credential or event content."""
+
+    sink: str
+    destination: str = ""
+    transport: str = ""  # file | https | syslog
+    # acknowledged: the receiver accepted each batch (https) | best effort: written, no receipt (syslog)
+    guarantee: str = ""
+    # writing | up to date | delivering | sent | sending | behind | failing | paused | elsewhere | unknown
+    # (`sent` / `sending`: a best-effort destination, where "up to date" can't be claimed)
+    state: str = ""
+    detail: str = ""
+    delivered: int | None = None
+    failures: int | None = None
+    lag: int | None = None  # events in the record the destination hasn't taken yet (acknowledged, or written)
+    last_seq: int | None = None
+    last_ok_at: str | None = None
+
+
 class EditionView(BaseModel):
     """Which edition is running (core or enterprise), what its licence says, and which extensions loaded.
     Never any key material: the licence's holder, features and expiry only."""
@@ -1086,6 +1110,7 @@ class EditionView(BaseModel):
     licence: dict[str, Any] | None = None
     extensions: list[ExtensionView] = Field(default_factory=list)
     ui_slots: dict[str, str] = Field(default_factory=dict)
+    audit: list[AuditDeliveryView] = Field(default_factory=list)  # audit export rows (ADR-0053); empty in core
 
 
 class EvalCaseResult(BaseModel):
@@ -1540,6 +1565,14 @@ class ProductDetail(BaseModel):
     spend: ProductSpend = Field(default_factory=ProductSpend)
 
 
+class FactoryStatus(BaseModel):
+    """The shell's one health dot (UI-01): ready, or how many things to check, in plain words."""
+
+    state: Literal["ready", "check", "blocked"]
+    text: str
+    problems: list[str] = Field(default_factory=list)
+
+
 class HealthView(BaseModel):
     status: str
     mode: str
@@ -1551,6 +1584,10 @@ class HealthView(BaseModel):
     sandbox_detail: list[str] = Field(default_factory=list)
     # worst state of the latest readiness checks (ADR-0015): ready | degraded | failed | unknown
     preflight: str = "unknown"
+    # whether people sign in (AUTH_MODE=gateway); off: the single-user local mode, no /auth to ask (UI-04)
+    sign_in: bool = False
+    # the shell's health dot, in plain words (UI-01): decided here, never in the page
+    summary: FactoryStatus | None = None
 
 
 class StackCard(BaseModel):
@@ -1977,6 +2014,81 @@ class DecommissionView(BaseModel):
     missing: list[str] = Field(default_factory=list)
     added: list[str] = Field(default_factory=list)
     manifest_sha256: str | None = None
+
+
+TimelineKind = Literal[
+    "released", "rolled_back", "switched_back", "rollback_failed",
+    "incident_opened", "incident_step", "restored", "resolved", "recovered",
+]  # fmt: skip
+Tone = Literal["ok", "info", "warn", "bad", "muted"]
+
+
+class TimelineEntry(BaseModel):
+    """One entry on a product's release and incident timeline (`timeline.of_product`, pure): a version
+    going live, a rollback, or an incident milestone. `title` and `detail` are plain words for anyone;
+    `technical` carries the engineering detail the Advanced view adds."""
+
+    at: datetime
+    kind: TimelineKind
+    tone: Tone = "info"
+    title: str
+    detail: str = ""
+    technical: str = ""
+    by: str | None = None
+    change_id: str | None = None
+    version: int | None = None  # the product version (iteration) the entry is about
+    incident: str | None = None
+    evidence: str | None = None  # the sealed manifest's sha256 of the change, where it has one
+
+
+class HealthLine(BaseModel):
+    """One line of a product's health card: the app, or its telemetry, judged apart so a collector
+    outage never reads as an app outage (ui-redesign.md, the product health card)."""
+
+    state: Literal["healthy", "degraded", "down", "recovering", "unknown", "not_live", "off"]
+    tone: Tone
+    text: str  # "Healthy", "Not answering", ...
+    detail: str = ""  # one plain sentence: what users meet
+    verified_at: datetime | None = None  # when this was last checked
+
+
+class ProductHealth(BaseModel):
+    app: HealthLine
+    telemetry: HealthLine
+    confirmed_live: bool = False
+    version: int | None = None  # the last recorded release
+    version_text: str | None = None
+    released_at: datetime | None = None
+    affected_version: int | None = None  # the version an open incident counts against
+
+
+class StatusLine(BaseModel):
+    """The product's state in one plain phrase, shown once in its title row."""
+
+    tone: Tone
+    text: str
+
+
+class ProductOverview(BaseModel):
+    """The product page's three answers (ui-redesign.md): is it healthy, what changed, what next.
+    Everything here is decided by the engine; the page only shows it."""
+
+    product_id: str
+    status: StatusLine
+    health: ProductHealth
+    next: AttentionItem | None = None  # the one primary action, most urgent first
+    more: list[AttentionItem] = Field(default_factory=list)  # everything else waiting, in order
+    timeline: list[TimelineEntry] = Field(default_factory=list)  # newest first
+
+
+class EstimateView(BaseModel):
+    """What a new product usually takes, from the factory's own recent deliveries (UI-14); never a guess."""
+
+    mode: str
+    deliveries: int = 0
+    minutes: int | None = None  # median lead time, rounded up
+    cost_usd: float | None = None  # cost per delivered change (live mode only)
+    text: str
 
 
 class ProductOwnerInput(BaseModel):

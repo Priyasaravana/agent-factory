@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api, unwrap } from "../api/client";
 import { useIsAdmin } from "../auth";
+import { useAdvanced } from "../simple";
 import { cn } from "../lib/utils";
 import Problems from "./Problems";
 import { Button } from "./ui/button";
@@ -21,9 +22,18 @@ const TONE: Record<string, string> = { none: "muted", demo: "info", pilot: "ok",
 /** What a product is ready for (principle 7, roadmap J2): the tier its latest delivery's evidence
  * proves, demo, pilot or production, worked out by the engine (never an agent's claim), what the
  * next tier still needs, and its named owner (an admin can name another). */
+/** The engine's readiness terms, as a person outside engineering reads them (the Simple view, rule 2). */
+function plainWords(t: string): string {
+  return t
+    .replace(/an agent-readiness score/g, "a check of how the code is kept")
+    .replace(/agent-readiness Level (\d)( \(now Level \d\))?/g, "the code kept to the factory's standard")
+    .replace(/\bLevel \d\b/g, "the factory's standard");
+}
+
 export default function ReadyFor({ productId, latestStatus }: { productId: string; latestStatus?: string | null }) {
   const qc = useQueryClient();
   const isAdmin = useIsAdmin();
+  const { advanced } = useAdvanced();
   const path = { params: { path: { product_id: productId } } };
   const q = useQuery({
     queryKey: ["ready-for", productId, latestStatus ?? ""],
@@ -41,7 +51,13 @@ export default function ReadyFor({ productId, latestStatus }: { productId: strin
   });
   const raw = q.data;
   if (!raw) return null;
-  const v = { ...raw, proven: raw.proven ?? [], needs: raw.needs ?? [], unchecked_live: raw.unchecked_live ?? [] };
+  const words = advanced ? (t: string) => t : plainWords;
+  const v = {
+    ...raw,
+    proven: (raw.proven ?? []).map(words),
+    needs: (raw.needs ?? []).map(words),
+    unchecked_live: raw.unchecked_live ?? [],
+  };
   const reached = TIERS.indexOf(v.tier as (typeof TIERS)[number]);
 
   return (

@@ -29,6 +29,7 @@ from agent_factory import waiting
 from agent_factory.agents.runner import AgentResult, EventSink
 from agent_factory.models import EventKind
 from agent_factory.secret_refs import REDACTOR
+from agent_factory.telemetry import METRICS, traces
 
 MAX_TRANSCRIPT_BYTES = 2_000_000
 TRANSCRIPT_NAME = re.compile(r"^[0-9]{2,4}-[a-z0-9_-]{1,60}-[a-z0-9_-]{1,60}\.jsonl$")
@@ -67,6 +68,8 @@ class AgentCall:
         self.truncated = False
         self.started = time.monotonic()
         self.started_wall = time.time()
+        # the call's span and its tool spans (telemetry plan §5): names and counts only, never content
+        self.spans = traces.AgentSpans(station, role, model)
 
     def _write(self, entry: dict[str, Any]) -> None:
         if self.truncated:
@@ -87,6 +90,9 @@ class AgentCall:
                 self._write(data)
                 if data.get("type") == "tool_use":
                     self._note_skill(str(data.get("tool", "")), data.get("input"))
+                    self.spans.tool_use(str(data.get("tool", "")), str(data.get("id", "")))
+                elif data.get("type") == "tool_result":
+                    self.spans.tool_result(str(data.get("id", "")), bool(data.get("is_error")))
                 return
             if kind == "denied":
                 d = {
@@ -97,6 +103,7 @@ class AgentCall:
                     "reason": str(data.get("reason", "")),
                 }
                 self.denied.append(d)
+                METRICS.denied(self.role)
                 await self.emit(
                     EventKind.decision,
                     f"guardrail denied {d['tool']} for {self.role}: {d['reason']}",
@@ -157,6 +164,8 @@ class AgentCall:
             + (f"; {note}" if (note := waiting.disagree(res.cost_usd, waiting.call_gateway_usd(res.gateway))) else ""),
             {"agent_call": summary},
         )
+        METRICS.agent_call(summary)
+        self.spans.finish(summary)
         return summary
 
 
