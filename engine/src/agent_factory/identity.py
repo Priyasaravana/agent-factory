@@ -74,11 +74,12 @@ class Identity:
 def is_person(who: Identity, name: str | None, uid: str | None) -> bool:
     """Whether `who` is the person a record names (pure). When the record and the caller both carry the account's
     immutable id, the id decides: a reused or renamed sign-in name never matches someone else's account. A record
-    from before ids were recorded, or a caller without one, is matched by name, as before."""
+    bound to an id never matches a caller without one (an older gateway in a mixed rollout would otherwise turn
+    the protection back into a name match). Only a record from before ids were recorded is matched by name."""
     if not name:
         return False
-    if uid and who.uid:
-        return hmac.compare_digest(uid.encode(), who.uid.encode())
+    if uid:
+        return bool(who.uid) and hmac.compare_digest(uid.encode(), who.uid.encode())
     return who.user == name
 
 

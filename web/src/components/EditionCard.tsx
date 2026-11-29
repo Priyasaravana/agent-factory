@@ -18,6 +18,9 @@ const DELIVERY_TONE: Record<string, "ok" | "warn" | "bad"> = {
   writing: "ok",
   "up to date": "ok",
   delivering: "ok",
+  // a best-effort destination (syslog): written, but the receiver never acknowledges, so never "up to date"
+  sent: "warn",
+  sending: "warn",
   behind: "warn",
   paused: "warn",
   elsewhere: "warn",
@@ -160,7 +163,10 @@ export function EditionCard() {
                     <tr key={`${a.sink}-${a.destination}`}>
                       <td>
                         <strong>{a.destination}</strong>
-                        <div className="small muted">{a.transport}</div>
+                        <div className="small muted">
+                          {a.transport}
+                          {a.guarantee ? ` · ${a.guarantee}` : ""}
+                        </div>
                       </td>
                       <td>
                         <Badge tone={DELIVERY_TONE[a.state ?? ""] ?? "muted"}>

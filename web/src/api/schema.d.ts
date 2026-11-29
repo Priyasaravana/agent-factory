@@ -2556,6 +2556,11 @@ export interface components {
              */
             transport: string;
             /**
+             * Guarantee
+             * @default
+             */
+            guarantee: string;
+            /**
              * State
              * @default
              */

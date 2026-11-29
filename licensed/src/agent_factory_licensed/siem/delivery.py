@@ -7,9 +7,17 @@ last `seq` it acknowledged, and where that line ends in which file) and a forwar
 order, **byte for byte**, so the chain (`seq`, `prev` = SHA-256 of the line before) can be checked at the
 destination with `agent-factory-siem verify`. Nothing is copied into a second queue that could overflow or diverge:
 the backlog is the distance between a cursor and the end of the file, it is reported (`lag`), and it never drops an
-event. Delivery is at least once: a cursor moves only after the destination acknowledged, so a line may arrive
-twice after a failure, never out of order or edited (the verifier skips an identical repeat and fails a different
-one).
+event. A cursor moves only after the transport's step for a batch succeeded, so a line may arrive twice after a
+failure, never out of order or edited (the verifier skips an identical repeat and fails a different one).
+
+What that step proves depends on the transport, and the status says which (`guarantee`):
+- `acknowledged` (https): the collector answered the batch with an explicit acceptance (2xx; for Splunk HEC also a
+  JSON body with the integer `code` 0). Delivery is at least once to the collector. HEC's `code` 0 means HEC
+  accepted the events, not that they were indexed: HEC indexer acknowledgement is not used.
+- `best effort` (syslog): RFC 5425 has no receipt, so a successful TLS write is all the factory knows; a collector
+  can still lose an event after it. Detecting a loss there is `agent-factory-siem verify` against the record with a
+  checkpoint. `AGENT_FACTORY_SIEM_REQUIRE_ACK=1` refuses a syslog destination where at-least-once ingestion is
+  required.
 
 Transports, vendor neutral:
 - `https`: a POST per batch to an HTTP event collector. `ndjson` (the lines, newline-separated, for Vector, Fluent
@@ -62,6 +70,7 @@ class DeliveryError(Exception):
 class Transport(Protocol):
     name: str  # what the status calls it, e.g. https://siem.example.com/services/collector/event
     kind: str
+    acknowledged: bool  # a successful send means the receiver accepted the batch (True), or only that it was written
 
     def send(self, lines: list[str]) -> None:
         """Deliver the lines in order, or raise `DeliveryError`."""
@@ -101,6 +110,7 @@ FORMATS = ("ndjson", "splunk-hec")
 
 class HttpsTransport:
     kind = "https"
+    acknowledged = True
 
     def __init__(
         self,
@@ -148,15 +158,25 @@ class HttpsTransport:
         if not 200 <= status < 300:
             raise DeliveryError(f"HTTP {status}")
         if self.fmt == "splunk-hec":
-            try:
-                code = json.loads(raw or b"{}").get("code", 0)
-            except ValueError:
-                code = 0
-            if code not in (0, None):
-                raise DeliveryError(f"HEC refused the batch (code {code})")
+            hec_accepted(raw)
 
     def close(self) -> None:
         return None
+
+
+def hec_accepted(raw: bytes) -> None:
+    """Splunk HEC accepted a batch only when it says so: a JSON object whose `code` is the integer 0. Pure. An empty,
+    malformed or code-less answer is no acceptance, so the cursor stays and the batch is sent again. The error names
+    a refusal's code only when it is a plain integer: nothing else the receiver wrote reaches the status or the API."""
+    try:
+        doc = json.loads(raw.decode("utf-8")) if raw.strip() else None
+    except (ValueError, UnicodeDecodeError):
+        doc = None
+    code = doc.get("code") if isinstance(doc, dict) else None
+    if type(code) is not int:  # bool is an int subclass: `true` is no code
+        raise DeliveryError("HEC gave no acceptance for the batch")
+    if code != 0:
+        raise DeliveryError(f"HEC refused the batch (code {code})" if 0 < code < 1000 else "HEC refused the batch")
 
 
 # ------------------------------------------------------------------------------------------------ syslog --
@@ -181,6 +201,7 @@ def syslog_frame(line: str, hostname: str, now: datetime | None = None) -> bytes
 
 class SyslogTlsTransport:
     kind = "syslog"
+    acknowledged = False  # RFC 5425 has no receipt: a written batch can still be lost at the collector
 
     def __init__(
         self,
@@ -402,6 +423,7 @@ class Forwarder:
     def status(self) -> dict[str, Any]:
         """What Settings → Edition shows. No token, no address credentials, no event content."""
         cur = self.load()
+        acked = bool(getattr(self.transport, "acknowledged", False))
         try:
             lag = max(0, last_seq(self.folder) - cur.seq) if self.folder.is_dir() else 0
         except (OSError, ValueError):
@@ -414,11 +436,15 @@ class Forwarder:
             state, detail = "failing", cur.last_error
         elif lag > self.lag_alert:
             state, detail = "behind", f"{lag} event(s) waiting"
+        elif not acked:
+            state = "sending" if lag else "sent"
+            detail = "best effort: the receiver doesn't acknowledge, so a loss there is found only by verify"
         else:
             state, detail = ("delivering" if lag else "up to date"), ""
         return {
             "destination": self.transport.name,
             "transport": self.transport.kind,
+            "guarantee": "acknowledged" if acked else "best effort",
             "state": state,
             "detail": detail,
             "delivered": cur.delivered_total,
@@ -470,6 +496,11 @@ def transports_from_env(env: dict[str, str]) -> list[Transport]:
             )
         )
     if address := env.get("AGENT_FACTORY_SIEM_SYSLOG"):
+        if env.get("AGENT_FACTORY_SIEM_REQUIRE_ACK", "").lower() in ("1", "true", "yes"):
+            raise ValueError(
+                "AGENT_FACTORY_SIEM_REQUIRE_ACK is set, and syslog over TLS has no receipt acknowledgement: "
+                "use AGENT_FACTORY_SIEM_HTTP_URL for this destination"
+            )
         out.append(
             SyslogTlsTransport(
                 address,

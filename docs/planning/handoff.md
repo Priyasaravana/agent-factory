@@ -16,6 +16,11 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   `pipeline._requester_uid`, `approve_risk(by_uid=)`, `actions._may_steer`. Tests: `licensed/tests/test_siem_delivery.py`
   (real TLS servers for HTTPS and syslog), `engine/tests/test_identity.py`, `test_extensions.py`,
   `test_least_privilege.py`, auth `test_auth.py` / `test_sso.py`. **Live check (Saravana):** in the PR.
+  Security review fixes (PR #223): risk holds name the change's requester (`approve_risk` checks the hold and the
+  change), auto continuations carry `requested_by_uid`; `is_person` denies a bound record to a caller without an
+  id; HEC needs an integer `code` 0 (`delivery.hec_accepted`); transports declare `acknowledged`, status
+  `guarantee` (syslog: best effort, `sent`), `AGENT_FACTORY_SIEM_REQUIRE_ACK`; `verify` needs a trusted record
+  and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Not done: HEC indexer acknowledgement.
 - **Phase D part 1, SSO with OIDC, in review on `feat/sso-oidc`** (stacked on `feat/open-core-seam`: merge that
   first; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`
   (seam), `app.py` (`/auth/sso`, `/auth/sso/{id}/start|callback`, `/auth/edition`, `Settings.public_url`),

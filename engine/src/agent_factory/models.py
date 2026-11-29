@@ -565,7 +565,7 @@ class RiskHold(BaseModel):
     station: str
     since: datetime
     findings: int
-    requested_by: str | None = None  # who asked for the change (the product's creator)
+    requested_by: str | None = None  # who asked for the change (`Change.requested_by`)
     requested_by_uid: str | None = None  # their immutable account id (ADR-0052), when known
 
 
@@ -1089,11 +1089,15 @@ class AuditDeliveryView(BaseModel):
     sink: str
     destination: str = ""
     transport: str = ""  # file | https | syslog
-    state: str = ""  # writing | up to date | delivering | behind | failing | paused | elsewhere | unknown
+    # acknowledged: the receiver accepted each batch (https) | best effort: written, no receipt (syslog)
+    guarantee: str = ""
+    # writing | up to date | delivering | sent | sending | behind | failing | paused | elsewhere | unknown
+    # (`sent` / `sending`: a best-effort destination, where "up to date" can't be claimed)
+    state: str = ""
     detail: str = ""
     delivered: int | None = None
     failures: int | None = None
-    lag: int | None = None  # events in the record not yet acknowledged by the destination
+    lag: int | None = None  # events in the record the destination hasn't taken yet (acknowledged, or written)
     last_seq: int | None = None
     last_ok_at: str | None = None
 

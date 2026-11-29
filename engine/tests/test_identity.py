@@ -160,5 +160,23 @@ def test_is_person_prefers_the_uid_and_falls_back_to_the_name():
     assert not is_person(ana, "ana", UID_B), "same name, another account"
     assert is_person(ana, "ana.smith", UID_A), "renamed: the same account"
     assert is_person(ana, "ana", None) and not is_person(ana, "bob", None)
-    assert is_person(Identity("ana", "member"), "ana", UID_A), "a caller without an id: by name"
+    assert not is_person(Identity("ana", "member"), "ana", UID_A), "a record bound to an id needs the caller's id"
+    assert is_person(Identity("ana", "member"), "ana", None), "an older record and caller: by name"
     assert not is_person(ana, None, UID_A), "no name recorded: nobody"
+
+
+async def test_a_renamed_account_still_steers_and_a_bound_product_needs_the_callers_uid(make_factory):
+    """The engine side of ADR-0052's account continuity: the gateway sends a changed name with the same id, and a
+    mixed-version rollout (a gateway that doesn't send ids yet) never turns a bound product back into a name match."""
+    f = make_factory()
+    f.settings.auth_mode = "gateway"
+    app, ctx, c = await _client(f)
+    async with c:
+        r = await c.post("/api/products", json=PRODUCT.model_dump(), headers={**MEMBER, "X-Auth-Uid": UID_A})
+        pid = r.json()["product"]["id"]
+        archive = f"/api/products/{pid}/archive"
+        r = await c.post(archive, headers=MEMBER)  # same name, no id: refused on a product bound to one
+        assert r.status_code == 403, r.text
+        renamed = {**MEMBER, "X-Auth-User": "priya.k", "X-Auth-Uid": UID_A}
+        assert (await c.post(archive, headers=renamed)).status_code != 403, "renamed: still the same account"
+    await ctx.__aexit__(None, None, None)

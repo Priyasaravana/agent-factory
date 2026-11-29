@@ -396,7 +396,10 @@
   (`licensed/…/siem/delivery.py`: HTTPS NDJSON or Splunk HEC, syslog over TLS) has a cursor and ships lines byte for
   byte, at least once, in order, in its own thread, asking `licence.Live` before every batch; a failure is counted
   and retried, never in a change's way, and its reason is a status code or exception type, never a body or token.
-  `agent-factory-siem verify` checks an export's chain. A sink may report `status()` (`Registry.audit_status`, shown
+  A cursor moves only on the transport's explicit acceptance (HEC: an integer `code` 0); a transport without a
+  receipt (`acknowledged = False`: syslog) is reported `best effort`, never "up to date". `agent-factory-siem verify`
+  checks an export's chain, and its completeness only against an expected end (`--through`, `--checkpoint`, or a
+  readable `--record`). A risk hold names the change's requester, never the product's creator. A sink may report `status()` (`Registry.audit_status`, shown
   on the Edition card). The engine reads `X-Auth-Uid` only with the gateway proof; records that name a person keep
   the id beside the name (`created_by_uid`, `requested_by_uid`), and checks of "is this the same person" go through
   `identity.is_person`, never a bare name comparison. Tests in `licensed/tests/test_siem_delivery.py` and

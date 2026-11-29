@@ -6273,6 +6273,11 @@
             "title": "Transport",
             "default": ""
           },
+          "guarantee": {
+            "type": "string",
+            "title": "Guarantee",
+            "default": ""
+          },
           "state": {
             "type": "string",
             "title": "State",

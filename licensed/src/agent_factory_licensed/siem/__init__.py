@@ -144,17 +144,74 @@ def audit_line(raw: str) -> str | None:
     return text if isinstance(doc, dict) and "seq" in doc and "prev" in doc else None
 
 
-def verify_export(raw_lines: Iterable[str], from_genesis: bool = False, record: Path | None = None) -> tuple[bool, str]:
-    """Check what a SIEM received (pure over the lines; `record`: the factory's audit folder to compare against).
+class RecordError(ValueError):
+    """The trusted record or checkpoint named for a comparison can't be used. The message is safe to show."""
+
+
+def read_record(folder: Path) -> dict[int, str]:
+    """The factory's audit lines by seq, for comparing an export against (ADR-0053). Refuses an empty, missing or
+    broken record: a comparison against nothing would prove nothing."""
+    if not folder.is_dir():
+        raise RecordError(f"the audit record {folder} is not a readable folder")
+    ok, why = verify_chain(folder)
+    if not ok:
+        raise RecordError(f"the audit record is not intact: {why}")
+    known: dict[int, str] = {}
+    for path in sorted(folder.glob("audit-*.jsonl")):
+        for line in path.read_text().splitlines():
+            if line.strip():
+                known[int(json.loads(line)["seq"])] = line
+    if not known:
+        raise RecordError(f"the audit record {folder} has no events")
+    return known
+
+
+def checkpoint(folder: Path) -> dict[str, Any]:
+    """Where the record ends now: the last complete line's seq and SHA-256 (ADR-0053). Taken before an export, it
+    names the range the export must cover even while the record goes on growing."""
+    known = read_record(folder)
+    seq = max(known)
+    return {"seq": seq, "sha256": _digest(known[seq]), "at": datetime.now(UTC).isoformat()}
+
+
+def read_checkpoint(path: Path) -> dict[str, Any]:
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise RecordError(f"the checkpoint {path} can't be read: {type(exc).__name__}") from None
+    seq, sha = doc.get("seq") if isinstance(doc, dict) else None, doc.get("sha256") if isinstance(doc, dict) else None
+    if type(seq) is not int or seq < 1 or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise RecordError(f"the checkpoint {path} is not a seq and a sha256")
+    return {"seq": seq, "sha256": sha}
+
+
+def verify_export(
+    raw_lines: Iterable[str],
+    from_genesis: bool = False,
+    record: Path | None = None,
+    through: int | None = None,
+    end: dict[str, Any] | None = None,
+) -> tuple[bool, str]:
+    """Check what a SIEM received (pure over the lines and the files it names).
+
     The chain must be unbroken and in order: each line's `prev` is the SHA-256 of the line before and `seq` goes up
     by one. A destination may start mid-chain (delivery turned on later) unless `from_genesis`. Delivery is at least
-    once, so an identical repeat is skipped and counted; a different line with a seen `seq` fails."""
-    known: dict[int, str] = {}
-    if record is not None:
-        for path in sorted(record.glob("audit-*.jsonl")):
-            for line in path.read_text().splitlines():
-                if line.strip():
-                    known[int(json.loads(line)["seq"])] = line
+    once, so an identical repeat is skipped and counted; a different line with a seen `seq` fails.
+
+    Completeness needs an expected end. `through`: the export must reach that seq. `end`: a checkpoint (`seq`,
+    `sha256`) taken before exporting; the export must reach its seq and that line must hash to it. `record`: the
+    factory's audit folder, which must be readable and intact; every line received must be in it, identical, and
+    with neither `through` nor `end` the export must reach the record's last event. Without any of the three, only
+    the chain of what arrived is checked, and the message says so."""
+    try:
+        known = read_record(record) if record is not None else None
+    except RecordError as exc:
+        return False, str(exc)
+    want = end["seq"] if end else through
+    if want is None and known is not None:
+        want = max(known)
+    if end and through is not None and through != end["seq"]:
+        return False, f"--through {through} and the checkpoint's seq {end['seq']} disagree"
     seen: dict[int, str] = {}
     prev: str | None = GENESIS if from_genesis else None
     seq: int | None = 0 if from_genesis else None
@@ -174,14 +231,24 @@ def verify_export(raw_lines: Iterable[str], from_genesis: bool = False, record: 
             return False, f"line {i}: seq {s} where {seq + 1} was expected (a gap or reordering)"
         if prev is not None and doc.get("prev") != prev:
             return False, f"line {i}: seq {s} does not follow the line before (edited or replaced)"
-        if s in known and known[s] != line:
-            return False, f"line {i}: seq {s} differs from the factory's audit record"
+        if known is not None:
+            if s not in known:
+                return False, f"line {i}: seq {s} is not in the factory's audit record"
+            if known[s] != line:
+                return False, f"line {i}: seq {s} differs from the factory's audit record"
         first = s if first is None else first
         seen[s], prev, seq, n = line, _digest(line), s, n + 1
     if not n:
         return False, "no audit lines found"
+    assert seq is not None
+    if want is not None:
+        if seq < want:
+            return False, f"the export ends at seq {seq}: seq {seq + 1}..{want} never arrived"
+        if end and _digest(seen[want]) != end["sha256"]:
+            return False, f"seq {want} does not match the checkpoint"
     tail = f", {repeats} repeat(s) skipped" if repeats else ""
-    return True, f"{n} event(s), seq {first}..{seq}, chain intact{tail}"
+    scope = f", complete through seq {want}" if want is not None else ", completeness not checked (no expected end)"
+    return True, f"{n} event(s), seq {first}..{seq}, chain intact{scope}{tail}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -190,22 +257,38 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("verify", help="check an export from a SIEM (NDJSON, HEC events or syslog lines)")
     v.add_argument("files", nargs="*", help="exported files; none: standard input")
     v.add_argument("--from-genesis", action="store_true", help="the export must start at the first event")
-    v.add_argument("--record", type=Path, help="the factory's audit folder, to compare line by line")
+    v.add_argument("--record", type=Path, help="the factory's audit folder: every line must be in it, identical")
+    v.add_argument("--through", type=int, help="the export must reach this seq")
+    v.add_argument("--checkpoint", type=Path, help="a checkpoint taken before exporting: the range it must cover")
     sub.add_parser("verify-record", help="check the factory's own audit files")
+    sub.add_parser("checkpoint", help="print where the record ends now (seq and sha256), to verify an export against")
     sub.add_parser("status", help="each destination's delivery status")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         lines = (ln for f in args.files for ln in Path(f).read_text().splitlines()) if args.files else sys.stdin
-        ok, why = verify_export(lines, args.from_genesis, args.record)
+        try:
+            end = read_checkpoint(args.checkpoint) if args.checkpoint else None
+        except RecordError as exc:
+            print(f"FAILED: {exc}")
+            return 1
+        ok, why = verify_export(lines, args.from_genesis, args.record, args.through, end)
     elif args.cmd == "verify-record":
         ok, why = verify_chain(default_dir())
+    elif args.cmd == "checkpoint":
+        try:
+            print(json.dumps(checkpoint(default_dir())))
+        except RecordError as exc:
+            print(f"FAILED: {exc}")
+            return 1
+        return 0
     else:
         from agent_factory_licensed.siem import delivery
 
         env = dict(os.environ)
         for t in delivery.transports_from_env(env):
             st = delivery.Forwarder(default_dir(env), t, lambda: True).status()
-            print(json.dumps({k: st[k] for k in ("destination", "delivered", "failures", "lag", "last_ok_at")}))
+            keys = ("destination", "guarantee", "state", "delivered", "failures", "lag", "last_ok_at")
+            print(json.dumps({k: st[k] for k in keys}))
         return 0
     print(("VERIFIED: " if ok else "FAILED: ") + why)
     return 0 if ok else 1
