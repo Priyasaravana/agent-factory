@@ -16,11 +16,17 @@ and Acceptance stations depend on them.
   (`<name>.contract.test.ts`) that every adapter passes, the no-op included. App code imports only
   `@/modules/<name>`, never `@/modules/<name>/adapters/…` (`make lint` checks it with
   dependency-cruiser). Which adapter runs is set in one place, `src/modules/config.ts`.
-  - `logging` — `logger.info({ ... }, "message")`, never `console.log` (pino JSON; `silent`).
+  - `logging` — `logger.info({ ... }, "message")`, never `console.log` (pino JSON on the log
+    contract `telemetry/log-record.v1.json`, with the active span's trace id; `silent`). Fields are
+    scalars or arrays of them (an `Error` becomes `exception.*`); every field and message passes
+    the redaction boundary `src/lib/redact.ts`, which drops credential-like fields and a record it
+    can't vet. `TELEMETRY_LOGS_INGEST=otlp` also sends logs over OTLP (default `cluster-agent`:
+    stdout only). `telemetry/` is the factory's contract: don't edit it.
   - `metrics` — `count(route, status)` in each route handler; `/api/metrics` scrapes it
     (Prometheus; `none`).
   - `tracing` — OpenTelemetry, started from `src/instrumentation.ts` (on when
-    `OTEL_EXPORTER_OTLP_ENDPOINT` is set; `off`).
+    `OTEL_EXPORTER_OTLP_ENDPOINT` is set; `off`); spans pass the same redaction boundary before
+    they are batched and again before export; only W3C trace context is propagated.
   - `auth` — who is signed in: `userFrom(request)` in route handlers, `currentUser()` in server
     components. `local` (email + password, scrypt, httpOnly `SameSite=Lax` session cookie,
     sessions in Postgres, `/sign-in`, `/api/auth/sign-in`, `/api/auth/sign-out`) or `none`

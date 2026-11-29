@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_factory import blue_green, failures, ledger, pr_loop, rollback, validation, waiting
+from agent_factory import blue_green, failures, ledger, pr_loop, rollback, telemetry, validation, waiting
 from agent_factory.agents.runner import AgentRunner
 from agent_factory.config import Blueprint, FactoryConfig
 from agent_factory.engine import handoff
@@ -1512,7 +1512,9 @@ class ChangeManager:
                         )
                         self.store.add_event(change.id, EventKind.status, change.summary)
                     else:
-                        await self._drive(change, product)
+                        # one trace per change, every run of it (telemetry plan §5)
+                        with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change):
+                            await self._drive(change, product)
                 except Exception as exc:  # noqa: BLE001 - engine faults become a visible failure
                     trace = traceback.format_exc()[-4000:]
                     change.status = ChangeStatus.failed
@@ -1680,7 +1682,8 @@ class ChangeManager:
 
         cost = change.cost_usd
         try:
-            await run_retro(self, change, product)
+            with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change, "retro"):
+                await run_retro(self, change, product)
         except Exception as exc:  # noqa: BLE001 - a failed retro is logged, never raised into the change
             self.store.add_event(change.id, EventKind.log, f"retro failed: {type(exc).__name__}: {exc}")
         if change.cost_usd != cost:
@@ -1693,7 +1696,8 @@ class ChangeManager:
 
         cost = change.cost_usd
         try:
-            await run_suggestions(self, change, product)
+            with telemetry.traces.change_span(self.store, telemetry.factory_id(self.store), change, "suggest"):
+                await run_suggestions(self, change, product)
         except Exception as exc:  # noqa: BLE001 - a failed suggestion is logged, never raised into the change
             self.store.add_event(change.id, EventKind.log, f"next features failed: {type(exc).__name__}: {exc}")
         if change.cost_usd != cost:
@@ -1874,23 +1878,31 @@ class ChangeManager:
             if missing := handoff.missing_needs(ctx):  # the station contract's inputs (ADR-0037)
                 change.attempts[sid] -= 1
                 return self._hold(change, sid, f"missing input artifact(s): {', '.join(missing)}")
-            try:
-                result = await STATIONS[handler](ctx)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                result = StationResult(StationOutcome.failed, f"station crashed: {exc}", traceback.format_exc()[-3000:])
-            if ctx.stop is not None and result.outcome != StationOutcome.passed:
-                # an infra failure retries didn't cure, a decision or a time limit (ADR-0043): never
-                # the repair station's to fix
-                return self._hold_stop(change, sid, ctx.stop, result)
-            if result.outcome == StationOutcome.passed and (bad := await handoff.record_gives(ctx, result.summary)):
-                # an output that fails its schema fails its station (ADR-0037 §2)
-                result = StationResult(
-                    StationOutcome.failed,
-                    f"{sid} gave an invalid artifact",
-                    "Artifact check failed:\n" + "\n".join(bad),
-                )
+            started = time.monotonic()
+            with telemetry.traces.station_span(sid, handler, change.attempts[sid]) as span:
+                try:
+                    result = await STATIONS[handler](ctx)
+                except asyncio.CancelledError:
+                    telemetry.traces.set_outcome(span, "cancelled")
+                    telemetry.METRICS.station(handler, "cancelled", time.monotonic() - started)
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    result = StationResult(
+                        StationOutcome.failed, f"station crashed: {exc}", traceback.format_exc()[-3000:]
+                    )
+                stop = ctx.stop if result.outcome != StationOutcome.passed else None
+                if result.outcome == StationOutcome.passed and (bad := await handoff.record_gives(ctx, result.summary)):
+                    # An output that fails its schema fails its station (ADR-0037 §2).
+                    result = StationResult(
+                        StationOutcome.failed,
+                        f"{sid} gave an invalid artifact",
+                        "Artifact check failed:\n" + "\n".join(bad),
+                    )
+                outcome = str(StationOutcome.held if stop is not None else result.outcome)
+                telemetry.traces.set_outcome(span, outcome)
+            telemetry.METRICS.station(handler, outcome, time.monotonic() - started)
+            if stop is not None:
+                return self._hold_stop(change, sid, stop, result)
             self.store.add_event(
                 change.id,
                 EventKind.station_finished,

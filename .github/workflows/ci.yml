@@ -18,6 +18,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - name: promtool, for the factory's /metrics check (telemetry O2), against a pinned checksum
+        run: |
+          v=3.5.0
+          curl -fsSL -o /tmp/prom.tgz "https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-amd64.tar.gz"
+          echo "e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a  /tmp/prom.tgz" | sha256sum -c -
+          tar -xzf /tmp/prom.tgz -C /tmp "prometheus-$v.linux-amd64/promtool"
+          echo "PROMTOOL=/tmp/prometheus-$v.linux-amd64/promtool" >> "$GITHUB_ENV"
       - run: cd engine && uv run --python 3.12 --extra dev ruff check src tests
       - run: cd engine && uv run --python 3.12 --extra dev pytest -q
       - name: OpenAPI contract is up to date

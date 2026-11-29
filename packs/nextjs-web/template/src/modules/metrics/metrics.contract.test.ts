@@ -18,6 +18,7 @@ describe.each(Object.entries(ADAPTERS))("metrics adapter %s", (_name, make) => {
   it("counts and scrapes", async () => {
     const m = make();
     expect(() => m.count("/api/x", 200)).not.toThrow();
+    expect(() => m.redactionFailed("logs")).not.toThrow();
     const scrape = await m.scrape();
     expect(typeof scrape.body).toBe("string");
     expect(scrape.contentType).toContain("text/plain");
@@ -30,6 +31,17 @@ describe("prometheus adapter", () => {
     m.count("/api/x", 201);
     m.count("/api/x", 201);
     expect((await m.scrape()).body).toContain('http_requests_total{route="/api/x",status="201"} 2');
+  });
+
+  it("counts dropped telemetry records per signal, from zero", async () => {
+    const m = prometheusMetrics(new Registry());
+    expect((await m.scrape()).body).toContain(
+      'telemetry_redaction_failures_total{signal="traces"} 0',
+    );
+    m.redactionFailed("logs");
+    expect((await m.scrape()).body).toContain(
+      'telemetry_redaction_failures_total{signal="logs"} 1',
+    );
   });
 
   it("is the default; none on request", async () => {

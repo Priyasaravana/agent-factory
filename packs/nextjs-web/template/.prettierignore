@@ -5,3 +5,5 @@ test-results
 package-lock.json
 deploy/chart
 e2e-screenshots
+# the factory's log contract, kept byte-for-byte identical to the engine's copy
+telemetry/

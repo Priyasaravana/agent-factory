@@ -4,6 +4,7 @@ import type { Metrics } from "../port";
 export function noMetrics(): Metrics {
   return {
     count: () => undefined,
+    redactionFailed: () => undefined,
     scrape: async () => ({ body: "", contentType: "text/plain; version=0.0.4; charset=utf-8" }),
   };
 }

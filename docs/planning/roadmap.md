@@ -666,6 +666,17 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   then a live validation (O7, Saravana). Every signal carries a trusted factory and
   product id, readback is isolated by the backend, and readback never touches objects the factory doesn't own.
   About 20.5 h of AI build and 6 h of checks (revised for the two reviews of #218).
+  🟡 **O1–O3 built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
+  2026-11-28): the log contract `schemas/telemetry/log-record.v1.json` (copies in both packs' `telemetry/`, kept identical
+  by `tests/test_log_contract.py`); the engine's `telemetry/` package (`logs` on the contract with the OTLP logs bridge
+  and `AGENT_FACTORY_LOGS_INGEST`, `metrics` at `GET /api/metrics`, `traces` change → station → agent call → tool call
+  with `gen_ai.*` and one trace per change, `redact` the boundary with allow-lists and fail-closed drops counted on
+  `telemetry_redaction_failures_total`); the factory id in the store's meta; the trace id in the evidence manifest;
+  fastapi-service 1.3.0 and nextjs-web 1.7.0 on the contract with trace context, the bridge (`TELEMETRY_LOGS_INGEST`)
+  and the boundary for logs and spans. The PR #224 review follow-up adds fail-closed exporter diagnostics,
+  finite metric labels, post-validation station outcomes and persistent trace parentage. The Mac acceptance
+  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. **Next:** O4 (collector modes and engine-owned
+  egress), O5, O6; then O7 live (Saravana).
 - **Done when:** the core image builds and passes CI without `licensed/`; the enterprise image loads an extension
   with a valid key and refuses it with an invalid one; O7's live validation passes (a log line's trace id matches
   the evidence manifest, Test connection reaches "Verified at destination" and names the backend hop when it fails,

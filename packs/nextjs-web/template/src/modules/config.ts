@@ -44,8 +44,8 @@ export function moduleConfig(env: Env = process.env): ModuleConfig {
     authz: pick("authz", env.AUTHZ || DEFAULTS.authz),
     logging: pick("logging", env.LOGGING || DEFAULTS.logging),
     metrics: pick("metrics", env.METRICS || DEFAULTS.metrics),
-    // spans need somewhere to go: on only when a collector is configured
-    tracing: pick("tracing", env.TRACING || (env.OTEL_EXPORTER_OTLP_ENDPOINT ? "otel" : "off")),
+    // Standard request context is available even in stdout-only installations.
+    tracing: pick("tracing", env.TRACING || "otel"),
   };
   if (cfg.auth === "none" && cfg.authz !== "allow-all") {
     throw new Error(`modules: authz=${cfg.authz} needs a way to sign in (auth=local)`);
