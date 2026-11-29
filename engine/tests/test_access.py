@@ -24,6 +24,7 @@ OTHER = {"X-Auth-User": "bob", "X-Auth-Role": "member"}
 # order are further limited to its creator or an admin (STEERING)
 MEMBER_ACTIONS = {
     "refresh_pull_request",
+    "reseal_change_evidence",
     "fix_ci",
     "address_feedback",
     "switch_back",
@@ -56,6 +57,7 @@ MEMBER_ACTIONS = {
     "log_decision",
 }
 STEERING = {
+    "reseal_change_evidence",
     "fix_ci",
     "address_feedback",
     "switch_back",

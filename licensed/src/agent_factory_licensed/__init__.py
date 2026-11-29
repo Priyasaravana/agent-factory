@@ -18,8 +18,8 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from agent_factory_licensed import kms, siem
 from agent_factory_licensed import licence as _licence
-from agent_factory_licensed import siem
 from agent_factory_licensed.siem import delivery
 
 EDITION = "enterprise"
@@ -77,8 +77,13 @@ def _sso(reg: Any, live: _licence.Live) -> None:
     reg.provide("sso", "sso")
 
 
-# feature -> how it registers. Phase D adds kms and compliance here.
-FEATURES: dict[str, Callable[[Any, _licence.Live], None]] = {"siem": _siem, "sso": _sso}
+def _kms(reg: Any, live: _licence.Live) -> None:
+    # used only when the install names it (AGENT_FACTORY_EVIDENCE_SIGNER=kms); every signature asks `live` first
+    reg.provide(kms.SIGNER_NAME, kms.FEATURE, evidence_signer=kms.factory(live))
+
+
+# feature -> how it registers. Phase D adds compliance here.
+FEATURES: dict[str, Callable[[Any, _licence.Live], None]] = {"siem": _siem, "sso": _sso, "kms": _kms}
 
 
 class Enterprise:

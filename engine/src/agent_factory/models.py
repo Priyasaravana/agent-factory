@@ -1047,6 +1047,9 @@ class EvidenceView(BaseModel):
     sealed: bool
     sealed_at: datetime | None = None
     sha256: str | None = None  # of manifest.json, as recorded in the event log
+    # the latest seal couldn't be signed (ADR-0054: a customer KMS unreachable, a lapsed licence): why. Whatever
+    # was sealed before stays as it was; "Seal again" retries once the cause is fixed
+    seal_problem: str | None = None
     status_at_seal: str | None = None
     commit: str | None = None
     files: list[EvidenceFile] = Field(default_factory=list)
@@ -1068,7 +1071,9 @@ class EvidenceKeyView(BaseModel):
     a bundle can find it (a README, a repo), so they can trust it without trusting the factory."""
 
     fingerprint: str | None = None  # none until the first seal makes the key
-    public_key: str | None = None  # `ssh-ed25519 AAAA…`
+    public_key: str | None = None  # `ssh-ed25519 AAAA…`, or `ecdsa-sha2-nistp256 …` / `ssh-rsa …` from a KMS
+    kind: str = "local"  # where the private key is: local (the factory's data folder), aws-kms, gcp-kms, …
+    key_ref: str | None = None  # which key in that KMS (its id, version name or URL); never a credential
     allowed_signers: str | None = None  # the line `ssh-keygen -Y verify -f` reads
     retired: list[str] = Field(default_factory=list)  # fingerprints of rotated-out keys, still trusted
 
@@ -1442,7 +1447,7 @@ class PendingAction(BaseModel):
 
     kind: Literal[
         "answer_questions", "align", "approve_risk", "accept_risk", "approve_schema", "resume", "factory_hold",
-        "wait", "feedback", "fix_ci", "address_feedback", "incident", "upkeep", "retire",
+        "wait", "feedback", "fix_ci", "address_feedback", "incident", "upkeep", "retire", "reseal",
     ]  # fmt: skip
     title: str  # what to do, as a button would say it
     detail: str = ""  # why, in one or two sentences

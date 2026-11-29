@@ -1286,7 +1286,14 @@ def get_change(f: Factory, change_id: str) -> ChangeDetail:
         product=product,
         stations=_station_views(f, change, change.workflow_id or ""),
         risk=_risk_view(f, change),
-        actions=pending_actions(product, change, _since_state(f, change), _ci_fix(f, change), _feedback(f, change)),
+        actions=pending_actions(
+            product,
+            change,
+            _since_state(f, change),
+            _ci_fix(f, change),
+            _feedback(f, change),
+            seal_problem=evidence.seal_problem(f.store, change.id),
+        ),
         ci_fix=_ci_fix_view(f, change),
         feedback_fix=_feedback_view(f, change),
     )
@@ -1367,14 +1374,14 @@ def list_attention(f: Factory, product_id: str | None = None, include_optional: 
         if not changes:
             continue
         latest = max(changes, key=lambda c: c.iteration)
-        # the latest change, and any earlier one whose pull request has red CI to fix or feedback to answer (J3)
-        earlier = [c for c in changes if c.id != latest.id and c.pr_url and c.pull_request]
+        # Earlier changes can still need a PR action or a failed evidence seal retried.
+        problems = evidence.seal_problems(f.store, [c.id for c in changes])
+        earlier = [c for c in changes if c.id != latest.id and ((c.pr_url and c.pull_request) or c.id in problems)]
         for change in [latest, *earlier]:
             offer, said = _ci_fix(f, change), _feedback(f, change)
-            if change is not latest and not (offer and offer.offer) and not (said and said.offer):
-                continue
-            for a in pending_actions(product, change, _since_state(f, change), offer, said):
-                if change is not latest and a.kind not in ("fix_ci", "address_feedback"):
+            problem = problems.get(change.id)
+            for a in pending_actions(product, change, _since_state(f, change), offer, said, seal_problem=problem):
+                if change is not latest and a.kind not in ("fix_ci", "address_feedback", "reseal"):
                     continue
                 if a.blocking or include_optional:
                     items.append(
@@ -1677,8 +1684,9 @@ def get_change_evidence(f: Factory, change_id: str) -> EvidenceView:
     folder = f.manager.ws.data_dir / "artifacts" / change_id
     seal = evidence.latest_seal(f.store, change_id)
     v = evidence.verify_seal(f.manager.ws.data_dir, change_id, seal)
+    problem = evidence.seal_problem(f.store, change_id)
     if not v.sealed or seal is None:
-        return EvidenceView(sealed=False)
+        return EvidenceView(sealed=False, seal_problem=problem)
     try:
         m = json.loads((folder / evidence.MANIFEST).read_text())
     except ValueError:
@@ -1701,6 +1709,7 @@ def get_change_evidence(f: Factory, change_id: str) -> EvidenceView:
         signature_ok=v.signature_ok,
         signed_by=seal.get("signed_by"),
         signature_problem=v.signature_problem or None,
+        seal_problem=problem,
     )
 
 
@@ -1723,14 +1732,19 @@ def get_evidence_key(f: Factory) -> EvidenceKeyView:
         if not s.key_path.is_file():  # reading never makes the key; the first seal does
             return EvidenceKeyView(retired=retired)
         blob = s.public_blob()
-    else:  # an extension's signer (ADR-0051): its current key, and every other key it trusts
-        blob = s.public_blob()
+    else:  # an extension's signer (ADR-0051, a customer KMS: ADR-0054): its current key, and the others it trusts
+        try:
+            blob = s.public_blob()
+        except Exception as exc:  # noqa: BLE001 — a KMS that can't be reached is reported, never a 500
+            raise FactoryError(f"the evidence key can't be read: {str(exc)[:300]}") from exc
         retired = sorted(signing.fingerprint(b) for b in s.trusted() if b != blob)
     return EvidenceKeyView(
         fingerprint=signing.fingerprint(blob),
         public_key=signing.public_line(blob),
         allowed_signers=signing.allowed_signers_line(blob),
         retired=retired,
+        kind=str(getattr(s, "kind", "extension")),
+        key_ref=getattr(s, "key_ref", None),
     )
 
 
@@ -1778,6 +1792,24 @@ def download_change_evidence(f: Factory, change_id: str) -> Response:
         filename=f"evidence-{change_id}.zip",
         background=BackgroundTask(os.unlink, tmp),
     )
+
+
+@action(
+    "reseal_change_evidence",
+    "Seal a stopped change's evidence again, after a seal that couldn't be signed (a customer KMS unreachable, a "
+    "lapsed licence; ADR-0054); the product's creator, its owner or an admin",
+    "POST",
+    "/api/changes/{change_id}/evidence/seal",
+)
+async def reseal_change_evidence(f: Factory, change_id: str) -> EvidenceView:
+    _may_steer_change(f, change_id)
+    if not f.store.get_change(change_id):
+        raise FactoryError("change not found")
+    try:
+        await f.manager.reseal(change_id)
+    except evidence.SealNotSigned as exc:
+        raise InvalidRequestError(f"evidence still not sealed: {exc}") from exc
+    return get_change_evidence(f, change_id)
 
 
 @action(

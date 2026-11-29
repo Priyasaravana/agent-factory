@@ -4,7 +4,21 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
-- **Phase D, SSO part 2, SAML 2.0, in review on `feat/sso-saml`** (2026-11-28; [ADR-0052](../adr/0052-single-sign-on.md)
+- **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
+  [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
+  Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`
+  (`render_manifest`, sign-before-write in `seal`, `SEAL_FAILED`, `SealNotSigned`, `seal_problem`), `retirement.py`
+  (the decommission record signed before it is written), `ChangeManager.reseal`, action `reseal_change_evidence`,
+  `attention.pending_actions(seal_problem=…)` (`reseal`), `levels` (error), `EvidenceView.seal_problem`,
+  `EvidenceKeyView.kind/key_ref`, `cli evidence-key`, `EvidencePanel.tsx` (not sealed, Seal again, where the key is);
+  `scripts/verify-evidence.py` (the new key types). Licensed `kms/` (`__init__` the signer and settings, `sshsig`,
+  `http`, `aws` with SigV4 and web identity, `gcp`, `azure`, `env`), registered as feature `kms`. Tests:
+  `engine/tests/test_kms_signing.py`, `licensed/tests/test_kms.py`. **Live check (Saravana):** in the PR body (an AWS
+  KMS ECC_NIST_P256 key, or Cloud KMS EC_SIGN_P256_SHA256, or Key Vault EC P-256; licence with `kms`).
+  PR #226 review fixes: evidence snapshots are staged before publication, remote signing runs off the event loop,
+  retries only act on unresolved failures, trust checks use cached keys without a network call, and shutdown lets a
+  seal under way finish (`SEAL_SHUTDOWN_SECONDS`).
+- **Phase D, SSO part 2, SAML 2.0, merged 2026-11-29 (#227)** (was `feat/sso-saml`; [ADR-0052](../adr/0052-single-sign-on.md)
   amendment, proposed; independent of the open PRs). Code map: `licensed/…/sso/saml.py` (`read_metadata`,
   `ResponseChecker.check`, `SamlProvider.start|finish|decide|sp_metadata`, `SamlConfig.from_env`), `sso/__init__`
   registers `oidc` and `saml` each when set up; auth core `app.py` (`POST /auth/sso/{pid}/callback` → held on the pending sign-in
@@ -72,7 +86,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
   an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
 - **Merged since 2026-11-26:** phase C's open core seam (#220), phase D part 1, SSO with OIDC (#221), the reference
-  plans (#222), SIEM delivery with the account uid (#223), telemetry O1–O3 (#224) and the UI slices 1–3 (#225). Their live
+  plans (#222), SIEM delivery with the account uid (#223), telemetry O1–O3 (#224), the UI slices 1–3 (#225) and SAML (#227). Their live
   checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
   the entries below, kept for that.
 - **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`

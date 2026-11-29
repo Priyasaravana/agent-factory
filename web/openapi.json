@@ -2404,6 +2404,49 @@
         }
       }
     },
+    "/api/changes/{change_id}/evidence/seal": {
+      "post": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Seal a stopped change's evidence again, after a seal that couldn't be signed (a customer KMS unreachable, a lapsed licence; ADR-0054); the product's creator, its owner or an admin",
+        "description": "Seal a stopped change's evidence again, after a seal that couldn't be signed (a customer KMS unreachable, a lapsed licence; ADR-0054); the product's creator, its owner or an admin",
+        "operationId": "reseal_change_evidence",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/changes/{change_id}/calls/{name}/transcript": {
       "get": {
         "tags": [
@@ -6248,7 +6291,8 @@
               "address_feedback",
               "incident",
               "upkeep",
-              "retire"
+              "retire",
+              "reseal"
             ],
             "title": "Kind"
           },
@@ -9416,6 +9460,22 @@
             ],
             "title": "Public Key"
           },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "local"
+          },
+          "key_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Ref"
+          },
           "allowed_signers": {
             "anyOf": [
               {
@@ -9467,6 +9527,17 @@
               }
             ],
             "title": "Sha256"
+          },
+          "seal_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seal Problem"
           },
           "status_at_seal": {
             "anyOf": [
@@ -11446,7 +11517,8 @@
               "address_feedback",
               "incident",
               "upkeep",
-              "retire"
+              "retire",
+              "reseal"
             ],
             "title": "Kind"
           },

@@ -141,10 +141,42 @@ def pending_actions(
     since: datetime,
     ci_fix: CiFix | None = None,
     feedback: FeedbackFix | None = None,
+    seal_problem: str | None = None,
 ) -> list[PendingAction]:
     """The actions `change` is waiting for, most urgent first. `since` is when it entered its state.
     `ci_fix`: what `pr_loop.ci_fix` decided for its pull request's red CI (J3), when it opened one;
-    `feedback`: what `pr_loop.feedback_fix` decided for the team's feedback on it (J3 slice 3)."""
+    `feedback`: what `pr_loop.feedback_fix` decided for the team's feedback on it (J3 slice 3);
+    `seal_problem`: why its latest seal couldn't be signed (ADR-0054, `evidence.seal_problem`)."""
+    out = _change_actions(product, change, since, ci_fix, feedback)
+    if (
+        seal_problem
+        and not (product is not None and product.archived_at)
+        and change.status not in (ChangeStatus.queued, ChangeStatus.running)
+    ):
+        unsealed = PendingAction.model_validate(
+            {
+                "kind": "reseal",
+                "title": "Seal the evidence again",
+                "detail": f"This change's evidence isn't sealed: {seal_problem}. Nothing was signed with another "
+                "key. Fix the signer (Settings → Edition), then seal again.",
+                "station": change.current_station,
+                "owner": _creator(product),
+                "panel": "evidence",
+                "blocking": True,
+                "since": since,
+            }
+        )
+        out = [unsealed, *out]
+    return out
+
+
+def _change_actions(
+    product: Product | None,
+    change: Change,
+    since: datetime,
+    ci_fix: CiFix | None,
+    feedback: FeedbackFix | None,
+) -> list[PendingAction]:
     if product is not None and product.archived_at:
         return []
     owner = _creator(product)

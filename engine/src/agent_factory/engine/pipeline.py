@@ -6,6 +6,7 @@ route. Every transition is persisted, so any run can be resumed or audited.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 import traceback
@@ -15,6 +16,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from agent_factory import blue_green, failures, ledger, pr_loop, rollback, telemetry, validation, waiting
 from agent_factory.agents.runner import AgentRunner
@@ -77,6 +79,10 @@ class RefusedError(FactoryError):
 
 # a change in one of these states has stopped: feedback may start the next iteration
 # how a hold says production could not be put back on its last healthy release (ADR-0046)
+log = logging.getLogger(__name__)
+# the seal a cancel or a close starts (`cancel`); shutdown lets it finish rather than cancel it (ADR-0054)
+SEAL_TASK = "seal-"
+SEAL_SHUTDOWN_SECONDS = 30.0
 RESTORE_FAILED = "production was NOT restored to its last healthy release: production needs a person"
 FEEDBACK_OPEN = {ChangeStatus.awaiting_feedback, ChangeStatus.held, ChangeStatus.failed, ChangeStatus.cancelled}
 
@@ -134,6 +140,7 @@ class ChangeManager:
 
         self.preflight = Preflight(self)  # readiness checks + order gate (ADR-0015)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._evidence_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         # a person's production operation on a product (switch back): nothing else starts on that
         # product until it ends (review of #164). product id -> what is happening, for the refusal
         self._product_ops: dict[str, tuple[str, asyncio.Event]] = {}
@@ -160,7 +167,8 @@ class ChangeManager:
 
     def is_active(self, change_id: str) -> bool:
         t = self._tasks.get(change_id)
-        return bool(t and not t.done())
+        lock = self._evidence_locks.get(change_id)
+        return bool((t and not t.done()) or (lock and lock.locked()))
 
     def host_suspended(self, start: datetime, end: datetime) -> None:
         """The factory host slept (hostclock.py): record it, and tell every active run."""
@@ -180,10 +188,29 @@ class ChangeManager:
             )
 
     async def shutdown(self) -> None:
-        """Stop in-flight changes; they are marked interrupted on next startup."""
+        """Stop in-flight changes; they are marked interrupted on next startup. A seal already under way (after a
+        cancel or a close) is let finish, within SEAL_SHUTDOWN_SECONDS: the seal publishes atomically at its end
+        (ADR-0054), so cancelling it would leave the earlier seal without the stop that a person just recorded."""
         tasks = [t for t in self._tasks.values() if not t.done()]
+        seals = [t for t in tasks if t.get_name().startswith(SEAL_TASK)]
         for t in tasks:
-            t.cancel()
+            if t not in seals:
+                t.cancel()
+        if seals:
+            _, late = await asyncio.wait(seals, timeout=SEAL_SHUTDOWN_SECONDS)
+            from agent_factory.evidence import SEAL_FAILED
+
+            for t in late:
+                t.cancel()  # publishing is synchronous, so a cancelled seal leaves the earlier one whole
+                change_id = t.get_name().removeprefix(SEAL_TASK)
+                reason = "the factory stopped before the evidence was sealed"
+                log.warning("evidence seal for %s did not finish before shutdown", change_id)
+                self.store.add_event(
+                    change_id,
+                    EventKind.decision,
+                    f"evidence not sealed: {reason}",
+                    data={SEAL_FAILED: {"reason": reason, "signer": "shutdown"}},
+                )  # so the change offers Seal again (`evidence.seal_problem`)
         await asyncio.gather(*tasks, return_exceptions=True)
 
     # ------------------------------------------------------------ products ---
@@ -1034,7 +1061,7 @@ class ChangeManager:
         self._sync_product(change)
         self.store.add_event(change.id, EventKind.status, "change cancelled by human")
         self._tasks[change_id] = asyncio.get_running_loop().create_task(
-            self._seal_after_cancel(change_id, task), name=f"seal-{change_id}"
+            self._seal_after_cancel(change_id, task), name=f"{SEAL_TASK}{change_id}"
         )
         return change
 
@@ -1644,14 +1671,42 @@ class ChangeManager:
             data={"work_ledger": {"ui": stats, "items": [i.id for i in changed]}},
         )
 
+    def _evidence_lock(self, change_id: str) -> asyncio.Lock:
+        lock = self._evidence_locks.get(change_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._evidence_locks[change_id] = lock
+        return lock
+
     async def _seal(self, change: Change, product: Product) -> None:
         """Seal the change's evidence at every stop (ADR-0023); never fails the change."""
-        from agent_factory.evidence import seal
+        from agent_factory.evidence import SealNotSigned, seal
 
         try:
-            await seal(self, change, product)
+            async with self._evidence_lock(change.id):
+                current = self.store.get_change(change.id)
+                if current is not None:
+                    await seal(self, current, product)
+        except SealNotSigned:  # already on the change's record, with the reason; "Seal again" is offered
+            return
         except Exception as exc:  # noqa: BLE001 - a failed seal is visible, never raised into the change
             self.store.add_event(change.id, EventKind.log, f"evidence seal failed: {type(exc).__name__}: {exc}")
+
+    async def reseal(self, change_id: str) -> None:
+        """Seal a stopped change's evidence again: after a seal that couldn't be signed (ADR-0054), once the cause
+        is fixed. Raises SealNotSigned (already recorded) when it still can't be signed."""
+        from agent_factory.evidence import seal, seal_problem
+
+        async with self._evidence_lock(change_id):
+            change = self.store.get_change(change_id)
+            product = self.store.get_product(change.product_id) if change else None
+            if change is None or product is None:
+                raise FactoryError(f"change {change_id} not found")
+            task = self._tasks.get(change_id)
+            if change.status in (ChangeStatus.queued, ChangeStatus.running) or (task is not None and not task.done()):
+                raise InvalidRequestError("the change is still running: its evidence is sealed when it stops")
+            if seal_problem(self.store, change_id) is not None:
+                await seal(self, change, product)
 
     async def _seal_after_cancel(self, change_id: str, task: asyncio.Task[None] | None) -> None:
         if task is not None:

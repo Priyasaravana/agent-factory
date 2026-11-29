@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, FileCheck2, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -20,9 +20,13 @@ import { Panel } from "./ui/panel";
 export default function EvidencePanel({
   changeId,
   runStatus,
+  canReseal,
+  recoveryOnly = false,
 }: {
   changeId: string;
   runStatus: string;
+  canReseal: boolean;
+  recoveryOnly?: boolean;
 }) {
   const q = useQuery({
     queryKey: ["evidence", changeId, runStatus],
@@ -36,11 +40,69 @@ export default function EvidencePanel({
   const key = useQuery({
     queryKey: ["evidence-key"],
     queryFn: () => unwrap(api.GET("/api/evidence/key")),
-    enabled: !!q.data?.signed,
+    enabled: !!q.data?.signed && !recoveryOnly,
   });
   const [busy, setBusy] = useState(false);
+  const [sealing, setSealing] = useState(false);
+  const qc = useQueryClient();
   const e = q.data;
-  if (!e?.sealed) return null;
+
+  async function sealAgain() {
+    setSealing(true);
+    try {
+      await unwrap(
+        api.POST("/api/changes/{change_id}/evidence/seal", {
+          params: { path: { change_id: changeId } },
+        }),
+      );
+      toast.success("Evidence sealed and signed");
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSealing(false);
+      void qc.invalidateQueries({ queryKey: ["evidence", changeId] });
+      void qc.invalidateQueries({ queryKey: ["attention"] });
+      void qc.invalidateQueries({ queryKey: ["change", changeId] });
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+    }
+  }
+
+  // ADR-0054: the latest seal couldn't be signed (a customer KMS unreachable, a lapsed licence)
+  const unsigned = e?.seal_problem ? (
+    <div className="rounded-md border border-border p-3" data-testid="evidence-unsealed">
+      <p className="error m-0">
+        <ShieldAlert className="inline size-3" /> The latest seal failed: {e.seal_problem}
+      </p>
+      <p className="muted small m-0 mt-1">
+        Nothing was signed with another key. Fix the signer (Settings → Edition), then seal again.
+      </p>
+      {canReseal && (
+        <button className="tab mt-2" onClick={sealAgain} disabled={sealing}>
+          {sealing ? "sealing…" : "Seal again"}
+        </button>
+      )}
+    </div>
+  ) : null;
+  if (!e?.sealed || recoveryOnly) {
+    if (!unsigned) return null;
+    return (
+      <Panel
+        id="evidence"
+        attention
+        data-testid="evidence"
+        bodyClassName="text-sm"
+        icon={<FileCheck2 className="text-primary" />}
+        title="Evidence"
+        summary={
+          <span className="pill bad">
+            <ShieldAlert className="size-3" /> {e?.sealed ? "latest seal failed" : "not sealed"}
+          </span>
+        }
+      >
+        {unsigned}
+      </Panel>
+    );
+  }
   const files = e.files ?? [];
   const drift = [
     ...(e.changed ?? []).map((p) => `changed: ${p}`),
@@ -126,6 +188,7 @@ export default function EvidencePanel({
           )}
           . Manifest SHA-256 <code className="break-all">{e.sha256}</code>.
         </p>
+        {unsigned}
         {e.signed && !e.signature_ok && (
           <p className="error m-0">
             The signature no longer holds: {e.signature_problem}
@@ -137,7 +200,14 @@ export default function EvidencePanel({
               <strong>Check it anywhere.</strong>{" "}
               <span className="muted">
                 Signed by the factory's evidence key{" "}
-                <code className="break-all">{e.signed_by}</code>. Publish that
+                <code className="break-all">{e.signed_by}</code>
+                {key.data && key.data.kind !== "local" && (
+                  <>
+                    , held in the customer's KMS ({key.data.kind}
+                    {key.data.key_ref ? <>: <code className="break-all">{key.data.key_ref}</code></> : null})
+                  </>
+                )}
+                . Publish that
                 fingerprint where the people who check bundles can find it; a
                 downloaded bundle then verifies away from the factory:
               </span>

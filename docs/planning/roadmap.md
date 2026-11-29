@@ -721,6 +721,15 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only by the browser that started the sign-in, each audience restriction is checked on its own, and metadata
   expiry is honoured. **Left:** the live check with a real identity
   provider (Saravana); signed AuthnRequests, encrypted assertions and single logout when a customer needs them.
+  🟡 **Customer KMS signing built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
+  proposed; licence feature `kms`): the core and `scripts/verify-evidence.py` check ECDSA P-256 and RSA (SHA-2) SSHSIG
+  besides ed25519; the licensed signer (`licensed/…/kms`) signs with a key in AWS KMS, Google Cloud KMS or Azure Key
+  Vault / Managed HSM (SigV4 / OAuth over plain HTTPS, workload identity first, only a digest sent, every reply checked
+  before use, key pinning, public halves cached so trust never needs the KMS, rotation through
+  `AGENT_FACTORY_KMS_ALSO_TRUST`). Seals are signed before they are written: a signer that can't sign leaves the earlier
+  seal untouched, shows "not sealed" with the reason and offers **Seal the evidence again**. Not built: PKCS#11 (an
+  on-premises HSM). Review fixes: the whole evidence update is staged before publication and the returned
+  signature is checked; shutdown lets a seal under way finish. **Left:** the live check with a real KMS key (Saravana).
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the

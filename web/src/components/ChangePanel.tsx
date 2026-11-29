@@ -394,6 +394,9 @@ export default function ChangePanel({
         {r.status === "awaiting_feedback" && !archived && target === "repo" && (
           <AssessAgain productId={productId} onDone={refresh} />
         )}
+        {simple && change.data.actions?.some((action) => action.kind === "reseal") && (
+          <EvidencePanel changeId={changeId} runStatus={r.status} canReseal={canSteer} recoveryOnly />
+        )}
         {simple ? (
           <p className="m-0 text-sm text-muted-foreground" data-testid="more-in-advanced">
             The decisions, the spec, screenshots, the checks that ran and the signed record are shown with{" "}
@@ -412,7 +415,7 @@ export default function ChangePanel({
             <ScreenshotsPanel changeId={changeId} runStatus={r.status} />
             <ToolsPanel changeId={changeId} runStatus={r.status} />
             <AgentCallsPanel changeId={changeId} runStatus={r.status} />
-            <EvidencePanel changeId={changeId} runStatus={r.status} />
+            <EvidencePanel changeId={changeId} runStatus={r.status} canReseal={canSteer} />
           </>
         )}
         <EventLog events={events} live={ACTIVE.has(r.status)} />
