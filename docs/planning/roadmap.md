@@ -645,7 +645,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 ([plans/open-source-release.md](plans/open-source-release.md))
 - `LICENSE` (Apache-2.0 with a directory map), the `licensed/` folder with its own licence, the CI guard, the
   extension entry points, the offline licence key, two signed images (core, enterprise) with SBOMs from one tag.
-  🟡 **Built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
+  ✅ **Merged 2026-11-27 (#220); built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
   with the directory map; `licensed/LICENSE` (draft, for a lawyer before phase E) and `NOTICE`; the boundary test
   (`tests/test_licence_boundary.py`) and a CI build of core from a checkout without `licensed/`; `extensions.py` (five
   points; the evidence signer and change audit events wired); the offline key (`agent_factory_licensed.licence`,
@@ -666,7 +666,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   then a live validation (O7, Saravana). Every signal carries a trusted factory and
   product id, readback is isolated by the backend, and readback never touches objects the factory doesn't own.
   About 20.5 h of AI build and 6 h of checks (revised for the two reviews of #218).
-  🟡 **O1–O3 built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
+  ✅ **O1–O3 merged (#224); built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
   2026-11-28): the log contract `schemas/telemetry/log-record.v1.json` (copies in both packs' `telemetry/`, kept identical
   by `tests/test_log_contract.py`); the engine's `telemetry/` package (`logs` on the contract with the OTLP logs bridge
   and `AGENT_FACTORY_LOGS_INGEST`, `metrics` at `GET /api/metrics`, `traces` change → station → agent call → tool call
@@ -686,7 +686,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 **Phase D. First paid features (by 2026-12-14)**
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
-  🟡 **SSO part 1, OIDC, built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
+  ✅ **SSO part 1, OIDC, merged 2026-11-27 (#221); built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
   [ADR-0052](../adr/0052-single-sign-on.md), proposed): the auth service's own seam (`factory_auth/extensions.py`,
   point `sign_in`); `/auth/sso/{id}/start` and `/callback` in core (state bound to the browser, `AUTH_PUBLIC_URL`
   only, no takeover of a local account, disabled stays out, fixed error codes); the licensed OIDC provider (PKCE,
@@ -700,7 +700,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
-  🟡 **Part 2, SIEM delivery and the account uid, built 2026-11-28 on `feat/siem-export`**
+  ✅ **Part 2, SIEM delivery and the account uid, merged (#223); built 2026-11-28 on `feat/siem-export`**
   ([ADR-0053](../adr/0053-siem-delivery.md), proposed): the audit file is the record and the queue; per destination a
   cursor and a forwarder thread ship the lines byte for byte to an HTTPS collector (NDJSON or Splunk HEC) or syslog
   over TLS (RFC 5424/5425), in order with capped retry backoff. HTTPS acknowledges acceptance and syslog reports
@@ -711,7 +711,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   `Change.requested_by_uid`, risk holds and audit events. A UID-bound creator record requires a matching caller UID.
   **Left:** the live check with a real collector (Saravana); the owner's id (named by name); SAML, customer KMS
   signing and the compliance pack.
-  🟡 **SSO part 2, SAML 2.0, built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
+  ✅ **SSO part 2, SAML 2.0, merged (#227); built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
   service provider (`licensed/…/sso/saml.py`, id `saml`: SP-initiated HTTP-Redirect AuthnRequest, signatures checked
   by signxml at a fixed place with SHA-256 or stronger, one assertion per document, no DTD or comments, Audience,
   Recipient, Destination, InResponseTo, time with 120 s skew, a one-time assertion cache, `(issuer, NameID)` as the
@@ -721,7 +721,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only by the browser that started the sign-in, each audience restriction is checked on its own, and metadata
   expiry is honoured. **Left:** the live check with a real identity
   provider (Saravana); signed AuthnRequests, encrypted assertions and single logout when a customer needs them.
-  🟡 **Customer KMS signing built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
+  ✅ **Customer KMS signing merged 2026-11-29 (#226); built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
   proposed; licence feature `kms`): the core and `scripts/verify-evidence.py` check ECDSA P-256 and RSA (SHA-2) SSHSIG
   besides ed25519; the licensed signer (`licensed/…/kms`) signs with a key in AWS KMS, Google Cloud KMS or Azure Key
   Vault / Managed HSM (SigV4 / OAuth over plain HTTPS, workload identity first, only a digest sent, every reply checked
@@ -739,7 +739,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   and telemetry health apart, release and incident timeline). Core, not a paid feature. If the phase runs short,
   slices 1–3 first and 4–6 before the rehearsal. PR #225 checks authenticated reflow at 320 px, stack
   availability, health freshness, navigation with delayed responses and the new-product estimate cohort.
-  **Direction decided by Saravana 2026-11-28: the recommended mix.** 🟡 **Slices 1–3 built 2026-11-28 on
+  **Direction decided by Saravana 2026-11-28: the recommended mix.** ✅ **Slices 1–3 merged (#225); built 2026-11-28 on
   `feat/ui-redesign-1`:** the shell (Work and Factory groups, one health dot from the engine, the practice banner,
   no `/auth/me` in local mode, the "Show engineering details" switch), Home (what waits first, filter chips, a guided
   empty start) with New product and Bring a repository on their own pages and the engine's estimate under Create,
@@ -749,6 +749,16 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   slices 4–6, the factory scope and two-factory test (after telemetry's factory id), the rehearsal with a seeded
   incident and a person, the rest of UI-24; questions 2–6 of the plan are built on its proposed answers until
   Saravana says otherwise.
+- **Acceptance against stand-ins, 2026-11-29 (`qa/acceptance`):** the paid features run unchanged, over TLS with checked
+  certificates, against independent implementations: Keycloak 26.8.2 (OIDC and SAML, its own login page, discovery,
+  JWKS, metadata and signatures), Vector 0.62.0 (HTTPS NDJSON, Splunk HEC and syslog/TLS collectors; every line byte for
+  byte and `verify_export` over what they kept) and moto (AWS KMS: ECDSA P-256, RSA 2048/3072, checked by the core and by
+  `ssh-keygen -Y verify`). `licensed/tests/standins/`, `scripts/standins.sh` (pinned by SHA-256), CI job `standins`
+  (about 1 min). Found and fixed: SAML metadata refused by Keycloak (406: only the metadata media type was acceptable);
+  Splunk HEC batches refused with indexer acknowledgement on (no `X-Splunk-Request-Channel`). Stand-in limits: moto
+  lacks `MessageType: DIGEST` (the fixture adds what AWS does); no local stand-ins for Cloud KMS or Key Vault; HEC
+  acceptance is "received" (polling Splunk's indexer acknowledgements is not built). Real vendors stay Saravana's
+  live checks.
 - **Done when (paid features):** each works on the enterprise image and is absent from core; safety features stay
   in core.
 - **Done when (the UI, core; its own criterion, since the "absent from core" gate above doesn't apply to it):** every

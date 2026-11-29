@@ -4,6 +4,15 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
+- **Acceptance and test speed, in review on `qa/acceptance`.** `licensed/tests/standins/` runs SSO (OIDC, SAML) against
+  Keycloak, SIEM delivery against Vector and KMS signing against moto, all on 127.0.0.1 with a CA made per session
+  (`scripts/standins.sh test`, `scripts/check standins`, CI job `standins`; Linux x86_64 with Java 21). Two product
+  fixes it found: `saml.METADATA_ACCEPT` (Keycloak's 406) and the HEC channel header (`HttpsTransport.channel`).
+  The engine suite runs in parallel (`pytest -n auto`, pytest-xdist) in CI's engine jobs, the in-image run and
+  `scripts/check all`; the shared `make_factory` reports the environment up after a failure (`_environment_up`), so
+  live-mode tests never depend on the machine having Docker (they had failed off CI and slept through real backoff).
+  mypy baseline re-recorded (3 fixed). Still open from this pass: Docker layer caching in CI `images` (23 min, the
+  slowest job), stand-ins for Cloud KMS and Key Vault, and polling Splunk's indexer acknowledgements.
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`
