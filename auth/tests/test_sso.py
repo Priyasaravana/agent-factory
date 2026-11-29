@@ -43,6 +43,7 @@ class FakeProvider:
 
     def finish(self, params, pending, redirect_uri):
         assert pending == {"nonce": "n-" + params["state"]}
+        self.finished = dict(params)
         if self.fail:
             raise self.fail
         return self.identity
@@ -342,3 +343,56 @@ def test_names_deleted_before_the_upgrade_are_retired_from_the_audit_log(tmp_pat
         store.create_user("bea", "a-long-enough-password", "member")
     Store(db)  # starting again changes nothing
     assert store.is_retired("bea") and store.get_user("erin") is not None
+
+
+# ADR-0052 amendment 2: SAML's HTTP-POST binding. The identity provider posts cross-site (no Lax state cookie), so
+# the core holds the form against its state and bounces the browser to a same-site GET, where the state is checked.
+FORM = {"content-type": "application/x-www-form-urlencoded"}
+
+
+def test_a_posted_callback_is_bounced_to_a_get_that_carries_this_browsers_state(env):
+    c, _, provider = env
+    state = _start(c)
+    idp = TestClient(c.app, base_url=LOCAL, follow_redirects=False)  # the cross-site post: no cookies
+    r = idp.post("/auth/sso/corp/callback", content=f"SAMLResponse=abc%2B&RelayState={state}", headers=FORM)
+    assert r.status_code == 303 and r.headers["location"] == f"/auth/sso/corp/callback?state={state}"
+    assert COOKIE not in r.cookies, "nothing is decided on the post"
+    done = c.get(r.headers["location"])
+    assert done.headers["location"] == "/" and COOKIE in done.cookies
+    assert provider.finished == {"SAMLResponse": "abc+", "RelayState": state, "state": state}
+
+
+def test_a_posted_callback_is_never_finished_without_the_browsers_state_cookie(env):
+    c, _, _ = env
+    state = _start(c)
+    attacker = TestClient(c.app, base_url=LOCAL, follow_redirects=False)
+    r = attacker.post("/auth/sso/corp/callback", content=f"SAMLResponse=x&RelayState={state}", headers=FORM)
+    # login CSRF: the attacker's own state, finished in a browser that doesn't hold it, fails
+    assert attacker.get(r.headers["location"]).headers["location"] == "/login?sso_error=state"
+
+
+def test_a_posted_callback_needs_a_started_sign_in_and_is_held_once(env):
+    c, _, _ = env
+    r = c.post("/auth/sso/corp/callback", content="SAMLResponse=x&RelayState=unknown", headers=FORM)
+    assert r.headers["location"] == "/login?sso_error=state", "unsolicited (IdP-initiated) posts are refused"
+    state = _start(c)
+    assert c.post("/auth/sso/corp/callback", content=f"SAMLResponse=1&RelayState={state}", headers=FORM).status_code
+    again = c.post("/auth/sso/corp/callback", content=f"SAMLResponse=2&RelayState={state}", headers=FORM)
+    assert again.headers["location"] == "/login?sso_error=state", "a second post can't replace the first"
+    big = c.post("/auth/sso/corp/callback", content="SAMLResponse=" + "a" * (600 * 1024), headers=FORM)
+    assert big.headers["location"] == "/login?sso_error=invalid"
+    many = "&".join(f"f{i}=1" for i in range(40))
+    assert c.post("/auth/sso/corp/callback", content=many, headers=FORM).headers["location"].endswith("invalid")
+    json_body = c.post("/auth/sso/corp/callback", json={"RelayState": state})
+    assert json_body.headers["location"] == "/login?sso_error=invalid", "only a form"
+
+
+def test_service_provider_metadata_is_offered_only_by_providers_that_have_it(env):
+    c, _, provider = env
+    assert c.get("/auth/sso/corp/metadata").status_code == 404, "an OIDC-style provider has none"
+    provider.sp_metadata = lambda acs: f"<md acs='{acs}'/>"
+    r = c.get("/auth/sso/corp/metadata")
+    assert r.status_code == 200 and "http://localhost:8080/auth/sso/corp/callback" in r.text
+    assert r.headers["content-type"].startswith("application/samlmetadata+xml")
+    provider.up = False
+    assert c.get("/auth/sso/corp/metadata").status_code == 404

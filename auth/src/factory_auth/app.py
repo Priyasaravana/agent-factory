@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qsl, quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -34,6 +35,8 @@ SSO_STATE_COOKIE = "factory_sso_state"
 SSO_PENDING_SECONDS = 600
 SSO_PENDING_MAX = 10_000  # all sources together
 SSO_PENDING_PER_SOURCE = 10  # one address can't use up sign-in for everyone else (PR #221 review)
+SSO_POST_MAX = 512 * 1024  # bytes of a form-posted callback (a SAML Response; ADR-0052 amendment 2)
+SSO_POSTED_TOTAL = 32 * 1024 * 1024  # bytes of posted callbacks held at once, all sources together
 # what the sign-in page may be told after a failed single sign-on: fixed codes, never the provider's text
 SSO_ERRORS = ("state", "provider", "denied", "account", "disabled", "invalid")
 
@@ -202,6 +205,9 @@ def create_app(
     # state -> (provider id, the provider's data, deadline, source address); one process, so memory is enough:
     # a restart only makes someone in the middle of signing in start again
     pending: dict[str, tuple[str, dict, float, str]] = {}
+    # state -> the form an identity provider posted to the callback (SAML's HTTP-POST binding), held until this
+    # browser's same-site GET to the callback picks it up with its state cookie (ADR-0052 amendment 2)
+    posted: dict[str, dict[str, str]] = {}
     app = FastAPI(title="Factory auth", docs_url="/auth/docs", openapi_url="/auth/openapi.json", redoc_url=None)
     app.state.store = st
 
@@ -334,6 +340,7 @@ def create_app(
         now = time.monotonic()
         for k in [k for k, v in pending.items() if v[2] < now]:
             pending.pop(k, None)
+            posted.pop(k, None)
         # nginx sets X-Forwarded-For to the client's address (it overwrites what the client sent)
         source = request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")
         if sum(1 for v in pending.values() if v[3] == source) >= SSO_PENDING_PER_SOURCE:
@@ -356,10 +363,37 @@ def create_app(
         )
         return out
 
+    @app.post("/auth/sso/{pid}/callback")
+    async def sso_callback_posted(pid: str, request: Request) -> RedirectResponse:
+        """An identity provider's form post (SAML HTTP-POST binding). It arrives cross-site, so the browser leaves
+        the Lax state cookie off: nothing is decided here. The form is held against its state, only for a sign-in
+        this provider started and only once, and the browser is sent on to the same callback by GET, a top-level
+        navigation that carries the cookie; there the core checks the state as for any provider."""
+        body = await request.body()
+        if len(body) > SSO_POST_MAX:
+            return sso_failed("invalid", None, f"{pid}: the posted callback is too large")
+        if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+            return sso_failed("invalid", None, f"{pid}: the posted callback is not a form")
+        try:
+            form = dict(parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=20))
+        except ValueError:
+            return sso_failed("invalid", None, f"{pid}: the posted callback has too many fields")
+        state = form.get("RelayState") or form.get("state") or ""
+        entry = pending.get(state) if state else None
+        if entry is None or entry[0] != pid or state in posted:
+            return sso_failed("state", None, "posted callback: unknown, replayed or another provider's state")
+        if sum(len(k) + len(v) for f in posted.values() for k, v in f.items()) + len(body) > SSO_POSTED_TOTAL:
+            return sso_failed("provider", None, f"{pid}: too many posted sign-ins waiting")
+        posted[state] = form
+        return RedirectResponse(f"/auth/sso/{quote(pid)}/callback?state={quote(state)}", status_code=303)
+
     @app.get("/auth/sso/{pid}/callback")
     def sso_callback(pid: str, request: Request) -> RedirectResponse:
         params = dict(request.query_params)
         state, cookie = params.get("state", ""), request.cookies.get(SSO_STATE_COOKIE, "")
+        form = posted.pop(state, None) if state else None
+        if form is not None:
+            params = {**form, "state": state}  # what the identity provider posted, nothing from the query
         entry = pending.pop(state, None) if state else None
         if not cookie or not hmac.compare_digest(state.encode(), cookie.encode()) or entry is None:
             return sso_failed("state", None, "missing, unknown or replayed state, or another browser's")
@@ -389,6 +423,15 @@ def create_app(
         start_session(out, user.username)
         st.audit(user.username, f"signed in with sso:{pid}", user.role)
         return out
+
+    @app.get("/auth/sso/{pid}/metadata")
+    def sso_metadata(pid: str) -> Response:
+        """This factory as a service provider, for the identity provider's administrator (providers that have it)."""
+        provider = reg.providers.get(pid)
+        describe = getattr(provider, "sp_metadata", None)
+        if provider is None or not callable(describe) or not s.public_url or not _available(provider):
+            raise HTTPException(404, "no such sign-in provider")
+        return Response(describe(redirect_uri(pid)), media_type="application/samlmetadata+xml")
 
     @app.post("/auth/logout")
     def logout(request: Request, response: Response) -> dict[str, bool]:
