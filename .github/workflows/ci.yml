@@ -358,6 +358,10 @@ jobs:
           uv run --python 3.12 --with playwright python -m playwright install --with-deps chromium
           BASE_URL=http://localhost:8080 SMOKE_SCREENSHOTS=smoke-screenshots \
             uv run --python 3.12 --with playwright python web/e2e/smoke.py
+      - name: the factory UI fits a phone, speaks plainly and has one next step (web/e2e/ui_redesign.py)
+        run: |
+          BASE_URL=http://localhost:8080 UI_SHOTS=ui-redesign-screenshots \
+            uv run --python 3.12 --with playwright python web/e2e/ui_redesign.py
       - name: server errors (tracebacks from the stack's logs)
         if: failure()
         run: |
@@ -373,4 +377,5 @@ jobs:
           path: |
             compose.log
             smoke-screenshots/
+            ui-redesign-screenshots/
           retention-days: 14

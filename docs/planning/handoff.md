@@ -1,10 +1,24 @@
-# Agent Factory: handoff (updated 2026-11-28)
+# Agent Factory: handoff (updated 2026-11-29)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
-- **Phase C, telemetry O1–O3, in review on `feat/telemetry-o1-o3`** (built in parallel with phase D's branches,
+- **Phase D, the factory UI slices 1–3, in review on `feat/ui-redesign-1`** (2026-11-28; direction decided by Saravana
+  2026-11-28: the recommended mix; [plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 1–3"). Code map: engine
+  `overview.py` (status phrase, health card, `primary`, `factory_status`, `estimate`) and `timeline.py`
+  (`of_product`), actions `get_product_overview` and `get_estimate`, `HealthView.sign_in` / `summary`; web
+  `src/simple.tsx` (the switch), `App.tsx` (shell), `pages/HomePage.tsx`, `pages/NewProductPage.tsx` (replaces
+  `ProductsPage.tsx`), `components/ProductOverview.tsx` (What's next, health card, timeline), `pages/ProductPage.tsx`.
+  PR #225 review fixes: reflowing panel headers, explicit stack availability, health based on recent evidence,
+  action destinations that wait for the panel to mount, and an estimate from delivered new products.
+  Tests: `engine/tests/test_overview.py`, `engine/tests/test_timeline.py`, `web/e2e/ui_redesign.py` (CI `e2e`, after
+  the smoke test, which follows the new pages). **Live check (Saravana):** `make upgrade`; in Simple, open Home, a
+  delivered product and New product at phone width and on the desktop, light and dark; turn on "Show engineering
+  details" from the user menu and see the detail come back in place; with a live product, see "Users reach version N"
+  and the timeline's versions, then repeat the drift drill and watch the incident appear on the timeline and in
+  "What's next". Then run the rehearsal by hand (someone new, keyboard only, 320 px) and record it in the plan.
+- **Phase C, telemetry O1–O3, merged 2026-11-29 (#224)** (was `feat/telemetry-o1-o3`; built in parallel with phase D's branches,
   decided by Saravana 2026-11-28; plan [plans/telemetry-standards.md](plans/telemetry-standards.md)). Code map:
   `engine/src/agent_factory/schemas/telemetry/log-record.v1.json` (the contract; copies in
   `packs/*/template/telemetry/`); `telemetry/redact.py` (allow-lists `SPAN_ATTRIBUTES`, `LOG_ATTRIBUTES`,
@@ -43,7 +57,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   and/or an expected end (`--through`, `--checkpoint`, CLI `checkpoint`). Completeness verification also requires
   an expected start (`--from-genesis` or `--from-seq`). HEC indexing acknowledgement remains open.
 - **Merged since 2026-11-26:** phase C's open core seam (#220), phase D part 1, SSO with OIDC (#221), the reference
-  plans (#222) and SIEM delivery with the account uid (#223). Their live
+  plans (#222), SIEM delivery with the account uid (#223) and telemetry O1–O3 (#224). Their live
   checks (the issuer key and the enterprise edition; a real identity provider) are still Saravana's: the steps are in
   the entries below, kept for that.
 - **Phase D part 1, SSO with OIDC, merged 2026-11-27 (#221)** (was `feat/sso-oidc`; [ADR-0052](../adr/0052-single-sign-on.md), proposed). Code map: `auth/src/factory_auth/extensions.py`

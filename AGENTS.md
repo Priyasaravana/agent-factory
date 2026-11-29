@@ -330,6 +330,13 @@
   (error, warn, info, debug) from the pure `levels.level_of` (`Event.level`). Decide these in the engine,
   never in the page; a new status, hold or event shape gets its case in `tests/test_attention.py` or
   `tests/test_levels.py`.
+  The redesigned UI (plans/ui-redesign.md) reads the same way: the product page's status phrase, health card (app
+  and telemetry apart), one primary action and release/incident timeline come from `overview.py` and the pure
+  `timeline.of_product` (`GET /api/products/{id}/overview`), the shell's health dot from `HealthView.summary`, the
+  estimate under Create from `GET /api/estimate`. Simple is the default and uses plain words only;
+  "Show engineering details" (`web/src/simple.tsx`) reveals detail in place, never a pending action.
+  `web/e2e/ui_redesign.py` (CI `e2e`) checks phone fit at 390 and 320 px, light and dark, the plain-words list and
+  one primary action; a new page joins its list.
 - Run and maintain, then retire (J4, J5, ADR-0049): what running a stack takes is the pack's `stack.operate`
   (availability target, metrics, data commands naming `{database}`, upkeep check). The Operate watch
   (`engine/operations.py`) reads live factory-built products read-only, never while a change deploys, and keeps

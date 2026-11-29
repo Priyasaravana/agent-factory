@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  BellRing, Boxes, ChevronsUpDown, Command as CommandIcon, Factory, Gauge, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Moon,
-  Plug, Shield, ShieldAlert, ShieldCheck, Sparkles, Sun, X,
+  BellRing, Boxes, ChevronsUpDown, CircleHelp, Command as CommandIcon, Factory, Gauge, Home, KeyRound, LogOut, Menu,
+  Monitor, Moon, Plug, SlidersHorizontal, Sparkles, Sun, Users, X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { Toaster } from "sonner";
 import { api, unwrap } from "./api/client";
-import { useAuth, useSignOut } from "./auth";
+import { useAuth, useIsAdmin, useSignOut } from "./auth";
 import CommandPalette, { useCommandPalette } from "./components/CommandPalette";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { useAttention } from "./components/NeedsYou";
@@ -19,15 +19,17 @@ import { Tip, TooltipProvider } from "./components/ui/tooltip";
 import { cn } from "./lib/utils";
 import AccountPage, { ChangePassword } from "./pages/AccountPage";
 import AdminPage from "./pages/AdminPage";
+import HomePage from "./pages/HomePage";
 import IntegrationsPage from "./pages/IntegrationsPage";
 import LoginPage from "./pages/LoginPage";
-import ProductPage from "./pages/ProductPage";
-import ProductsPage from "./pages/ProductsPage";
+import NewProductPage from "./pages/NewProductPage";
 import OutcomesPage from "./pages/OutcomesPage";
+import ProductPage from "./pages/ProductPage";
 import SkillsPage from "./pages/SkillsPage";
 import WorkflowEditPage from "./pages/WorkflowEditPage";
 import WorkflowPage from "./pages/WorkflowPage";
 import WorkflowsPage from "./pages/WorkflowsPage";
+import { SimpleProvider, useAdvanced } from "./simple";
 import { useTheme, type Theme } from "./theme";
 
 export default function App() {
@@ -48,43 +50,25 @@ export default function App() {
       </div>
     );
   return (
-    <TooltipProvider>
-      <Shell />
-      <Toaster theme="system" richColors position="bottom-right" />
-    </TooltipProvider>
+    <SimpleProvider>
+      <TooltipProvider>
+        <Shell />
+        <Toaster theme="system" richColors position="bottom-right" />
+      </TooltipProvider>
+    </SimpleProvider>
   );
 }
 
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean };
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const auth = useAuth();
-  const isAdmin = auth.kind === "signed-in" && auth.me.role === "admin";
-  const items: NavItem[] = [
-    { to: "/", label: "Products", icon: <LayoutDashboard />, end: true },
-    { to: "/outcomes", label: "Outcomes", icon: <Gauge /> },
-    { to: "/workflows", label: "Workflows", icon: <Boxes /> },
-    { to: "/skills", label: "Skills", icon: <Sparkles /> },
-    { to: "/integrations", label: "Integrations", icon: <Plug /> },
-  ];
-  if (isAdmin) items.push({ to: "/admin", label: "Admin", icon: <Shield /> });
+export function useHealth() {
+  return useQuery({ queryKey: ["health"], queryFn: () => unwrap(api.GET("/api/health")), refetchInterval: 10_000 });
+}
+
+function NavGroup({ label, items, onNavigate }: { label: string; items: NavItem[]; onNavigate?: () => void }) {
   return (
-    <nav className="flex h-full flex-col gap-1 p-3" aria-label="Main">
-      <NavLink
-        to="/"
-        onClick={onNavigate}
-        aria-label="Agent Software Factory: home"
-        className="mb-4 flex items-center gap-2.5 rounded-lg px-2 pt-1 pb-1 text-foreground no-underline hover:bg-muted/60 hover:no-underline"
-        data-testid="home-link"
-      >
-        <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-primary to-fuchsia-500 text-white shadow-md">
-          <Factory className="size-4" />
-        </div>
-        <div className="leading-tight">
-          <div className="text-sm font-semibold">Agent Software Factory</div>
-          <div className="text-[11px] text-muted-foreground">requirements → running software</div>
-        </div>
-      </NavLink>
+    <div className="grid gap-0.5" role="group" aria-label={label}>
+      <div className="px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">{label}</div>
       {items.map((i) => (
         <NavLink
           key={i.to}
@@ -102,15 +86,45 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {i.label}
         </NavLink>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Two groups (UI-02): Work for everyone, Factory for admins only (those pages are admin work already,
+ * tests/test_access.py). In local mode the single user is the admin.
+ */
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const auth = useAuth();
+  const isAdmin = useIsAdmin();
+  const work: NavItem[] = [
+    { to: "/", label: "Home", icon: <Home />, end: true },
+    { to: "/outcomes", label: "Insights", icon: <Gauge /> },
+  ];
+  const factory: NavItem[] = [
+    { to: "/workflows", label: "Workflows", icon: <Boxes /> },
+    { to: "/skills", label: "Skills", icon: <Sparkles /> },
+    { to: "/integrations", label: "Integrations", icon: <Plug /> },
+  ];
+  // People is the sign-in service's admin page: there is nobody to manage in local mode (UI-03)
+  if (auth.kind === "signed-in") factory.push({ to: "/admin", label: "People", icon: <Users /> });
+  return (
+    <nav className="flex h-full flex-col gap-1 p-3" aria-label="Main">
+      <NavLink
+        to="/"
+        onClick={onNavigate}
+        aria-label="Agent Software Factory: home"
+        className="mb-1 flex items-center gap-2.5 rounded-lg px-2 py-1 text-foreground no-underline hover:bg-muted/60 hover:no-underline"
+        data-testid="home-link"
+      >
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <Factory className="size-4" />
+        </span>
+        <span className="truncate text-sm font-semibold">Software Factory</span>
+      </NavLink>
+      <NavGroup label="Work" items={work} onNavigate={onNavigate} />
+      {isAdmin && <NavGroup label="Factory" items={factory} onNavigate={onNavigate} />}
       <div className="mt-auto">
-        <a
-          href="/api/docs"
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-muted-foreground no-underline hover:bg-muted hover:no-underline"
-        >
-          API reference ↗
-        </a>
         <UserMenu />
       </div>
     </nav>
@@ -120,13 +134,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 function ThemeItems() {
   const { theme, setTheme } = useTheme();
   const opts: [Theme, string, ReactNode][] = [
-    ["dark", "Dark", <Moon key="d" />],
+    ["system", "Match my device", <Monitor key="s" />],
     ["light", "Light", <Sun key="l" />],
-    ["system", "System", <Monitor key="s" />],
+    ["dark", "Dark", <Moon key="d" />],
   ];
   return (
     <>
-      <DropdownMenuLabel>Theme</DropdownMenuLabel>
+      <DropdownMenuLabel>Appearance</DropdownMenuLabel>
       {opts.map(([t, label, icon]) => (
         <DropdownMenuItem key={t} onSelect={() => setTheme(t)} className={cn(theme === t && "text-primary")}>
           {icon} {label}
@@ -136,11 +150,33 @@ function ThemeItems() {
   );
 }
 
+/** The per-person "Show engineering details" switch (rule 4). */
+export function AdvancedSwitch({ className }: { className?: string }) {
+  const { advanced, setAdvanced } = useAdvanced();
+  return (
+    <label
+      className={cn("flex cursor-pointer items-center gap-2 text-sm font-normal", className)}
+      data-testid="advanced-switch"
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        aria-checked={advanced}
+        checked={advanced}
+        onChange={(e) => setAdvanced(e.target.checked)}
+      />
+      Show engineering details
+    </label>
+  );
+}
+
 function UserMenu() {
   const auth = useAuth();
   const signOut = useSignOut();
-  const name = auth.kind === "signed-in" ? auth.me.username : "local";
-  const role = auth.kind === "signed-in" ? auth.me.role : "single-user";
+  const { advanced, setAdvanced } = useAdvanced();
+  const local = auth.kind !== "signed-in";
+  const name = auth.kind === "signed-in" ? auth.me.username : "You";
+  const role = auth.kind === "signed-in" ? (auth.me.role === "admin" ? "Admin" : "Member") : "This computer";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -149,28 +185,46 @@ function UserMenu() {
           aria-label="User menu"
         >
           <span className="grid size-7 place-items-center rounded-full bg-primary/15 text-xs font-semibold uppercase text-primary">
-            {name.slice(0, 2)}
+            {local ? name.slice(0, 1) : name.slice(0, 2)}
           </span>
           <span className="min-w-0 flex-1 leading-tight">
             <span className="block truncate text-sm font-medium">{name}</span>
-            <span className="block text-[11px] text-muted-foreground">{role}</span>
+            <span className="block text-xs text-muted-foreground">{role}</span>
           </span>
           <ChevronsUpDown className="size-4 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-56">
-        {auth.kind === "signed-in" && (
+      <DropdownMenuContent side="top" align="start" className="w-64">
+        {!local && (
           <>
             <DropdownMenuItem asChild>
               <NavLink to="/account" className="text-foreground no-underline hover:no-underline">
-                <KeyRound /> Account & API tokens
+                <KeyRound /> Account
               </NavLink>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         )}
+        <DropdownMenuItem
+          onSelect={(e) => {
+            e.preventDefault();
+            setAdvanced(!advanced);
+          }}
+          data-testid="advanced-menu-item"
+        >
+          <SlidersHorizontal />
+          <span className="flex-1">Show engineering details</span>
+          <span className={cn("text-xs", advanced ? "text-primary" : "text-muted-foreground")}>{advanced ? "On" : "Off"}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <ThemeItems />
-        {auth.kind === "signed-in" && (
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <a href="/api/docs" target="_blank" rel="noreferrer" className="text-foreground no-underline hover:no-underline">
+            <CircleHelp /> Help: API reference
+          </a>
+        </DropdownMenuItem>
+        {!local && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void signOut()}>
@@ -183,92 +237,86 @@ function UserMenu() {
   );
 }
 
-/** How many changes wait on a person, across every live product; opens the first one. */
+/** How many things wait on a person, across every live product; opens the first one. */
 function AttentionChip() {
   const q = useAttention();
   const items = q.data ?? [];
   if (!items.length) return null;
   const first = items[0];
-  const products = new Set(items.map((i) => i.product_id)).size;
   return (
-    <Tip
-      label={`${first.product_title}: ${first.title}${items.length > 1 ? ` (+${items.length - 1} more)` : ""}`}
-      side="bottom"
-    >
-      <NavLink
-        to={`/products/${first.product_id}`}
-        className="pill warn clickable no-underline hover:no-underline"
-        data-testid="attention-chip"
-      >
+    <Tip label={`${first.product_title}: ${first.title}${items.length > 1 ? ` (+${items.length - 1} more)` : ""}`} side="bottom">
+      <NavLink to={`/products/${first.product_id}`} className="pill warn clickable no-underline hover:no-underline" data-testid="attention-chip">
         <BellRing />
-        {items.length} waiting{products > 1 ? ` · ${products} products` : ""}
+        {items.length} waiting
       </NavLink>
     </Tip>
   );
 }
 
-function StatusChips() {
-  const health = useQuery({ queryKey: ["health"], queryFn: () => unwrap(api.GET("/api/health")), refetchInterval: 10_000 });
-  const h = health.data;
+/** One health dot instead of five status pills (UI-01); the words come from the engine. */
+function HealthDot() {
+  const h = useHealth().data;
+  const isAdmin = useIsAdmin();
+  const { advanced } = useAdvanced();
   if (!h)
     return (
-      <span className="pill bad" title="The engine did not answer">
-        engine unreachable
+      <span className="pill bad" data-testid="health-dot">
+        <span className="size-2 rounded-full bg-current" aria-hidden /> The factory isn't answering
       </span>
     );
+  const s = h.summary ?? { state: "ready", text: "Ready", problems: [] };
+  const tone = s.state === "ready" ? "ok" : s.state === "blocked" ? "bad" : "warn";
+  const problems = s.problems ?? [];
+  const tip = problems.length ? problems.join(" ") : "Everything a new product needs is ready.";
+  const dot = (
+    <>
+      <span className="size-2 rounded-full bg-current" aria-hidden />
+      {s.text}
+      {advanced && <span className="text-muted-foreground">· {h.active_changes} running</span>}
+    </>
+  );
   return (
-    <div className="hidden items-center gap-1.5 sm:flex">
-      <Tip label={h.mode === "live" ? "Real agents, real deploys" : "Simulated: no model usage"} side="bottom">
-        <span className={cn("pill", h.mode === "live" ? "ok" : "warn")}>
-          <span className={cn("size-1.5 rounded-full bg-current", h.mode === "live" && "animate-pulse")} />
-          {h.mode}
+    <Tip label={tip} side="bottom">
+      {isAdmin ? (
+        <NavLink to="/integrations" className={cn("pill clickable no-underline hover:no-underline", tone)} data-testid="health-dot">
+          {dot}
+        </NavLink>
+      ) : (
+        <span className={cn("pill", tone)} data-testid="health-dot" tabIndex={0}>
+          {dot}
         </span>
-      </Tip>
-      <span className={cn("pill", h.model_auth ? "ok" : "bad")}>model {h.model_auth ? "ready" : "no auth"}</span>
-      <span className={cn("pill", h.github ? "ok" : "muted")}>github {h.github ? "on" : "off"}</span>
-      <SandboxChip state={h.sandbox ?? "off"} detail={h.sandbox_detail ?? []} mode={h.mode} />
-      <ReadinessChip state={h.preflight ?? "unknown"} />
-      <span className={cn("pill", h.active_changes ? "info" : "muted")}>{h.active_changes} active</span>
+      )}
+    </Tip>
+  );
+}
+
+/** Practice mode in plain words (UI-01, user-journeys A6): nothing real happens until the factory goes live. */
+function PracticeBanner() {
+  const h = useHealth().data;
+  if (!h || h.mode === "live") return null;
+  return (
+    <div className="border-b border-info/30 bg-info/10 px-4 py-2 text-sm md:px-8" role="status" data-testid="practice-banner">
+      <strong className="font-semibold">Practice mode.</strong>{" "}
+      <span className="text-muted-foreground">Agents are simulated: nothing is built, deployed or charged.</span>{" "}
+      <a href="https://github.com/Priyasaravana/agent-factory#going-live" target="_blank" rel="noreferrer">
+        How to go live
+      </a>
     </div>
   );
 }
 
-const SANDBOX_TONE: Record<string, string> = { ready: "ok", preparing: "info", failed: "bad", off: "warn" };
-
-function SandboxChip({ state, detail, mode }: { state: string; detail: string[]; mode: string }) {
-  if (mode !== "live") return null; // dry-run runs no agents and no generated code
-  const why =
-    state === "off"
-      ? "Agents run inside the factory container (development only)"
-      : state === "ready"
-        ? "Agents and generated code run in isolated sandboxes"
-        : detail.join("; ") || state;
-  return (
-    <Tip label={why} side="bottom">
-      <span className={cn("pill", SANDBOX_TONE[state] ?? "muted")}>
-        {state === "ready" ? <ShieldCheck /> : <ShieldAlert />}sandbox {state}
-      </span>
-    </Tip>
-  );
-}
-
-function ReadinessChip({ state }: { state: string }) {
-  const tone = { ready: "ok", degraded: "warn", failed: "bad" }[state] ?? "muted";
-  const why =
-    state === "failed"
-      ? "A readiness check failed: new products are refused until it is fixed"
-      : state === "degraded"
-        ? "Something needs attention, but changes are not blocked"
-        : state === "ready"
-          ? "Everything a change needs is ready"
-          : "Readiness not checked yet";
-  return (
-    <Tip label={why} side="bottom">
-      <NavLink to="/integrations" className={cn("pill clickable no-underline hover:no-underline", tone)}>
-        readiness {state}
-      </NavLink>
-    </Tip>
-  );
+/** `?view=advanced` links from before the switch (the product page's old tabs) turn the switch on once. */
+function LegacyViewParam() {
+  const [params, setParams] = useSearchParams();
+  const { setAdvanced } = useAdvanced();
+  useEffect(() => {
+    if (params.get("view") === "advanced") {
+      setAdvanced(true);
+      params.delete("view");
+      setParams(params, { replace: true });
+    }
+  }, [params, setParams, setAdvanced]);
+  return null;
 }
 
 function Shell() {
@@ -277,13 +325,17 @@ function Shell() {
   const [mobileNav, setMobileNav] = useState(false);
   return (
     <div className="flex min-h-full">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r bg-card/40 backdrop-blur md:block">
+      <LegacyViewParam />
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-card focus:px-3 focus:py-2">
+        Skip to content
+      </a>
+      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 border-r bg-card/40 backdrop-blur md:block">
         <Sidebar />
       </aside>
       {mobileNav && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMobileNav(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r bg-card">
+          <aside className="absolute inset-y-0 left-0 w-64 max-w-[85vw] border-r bg-card">
             <Button variant="ghost" size="icon" className="absolute right-2 top-2" onClick={() => setMobileNav(false)} aria-label="Close menu">
               <X />
             </Button>
@@ -292,27 +344,31 @@ function Shell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/70 px-4 backdrop-blur-md md:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-md md:px-6">
           <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileNav(true)} aria-label="Open menu">
             <Menu />
           </Button>
           <button
             onClick={() => palette.setOpen(true)}
-            className="flex h-9 w-full max-w-sm items-center gap-2 rounded-lg border bg-card px-3 text-left text-sm font-normal text-muted-foreground shadow-none hover:bg-muted hover:brightness-100"
+            className="flex h-9 min-w-0 max-w-sm flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-left text-sm font-normal text-muted-foreground shadow-none hover:bg-muted hover:brightness-100"
+            aria-label="Search or jump to"
           >
-            <CommandIcon className="size-4" />
-            <span className="flex-1">Search or jump to…</span>
-            <kbd className="rounded border bg-muted px-1.5 font-mono text-[11px]">⌘K</kbd>
+            <CommandIcon className="size-4 shrink-0" />
+            <span className="truncate">Search or jump to…</span>
+            <kbd className="ml-auto hidden rounded border bg-muted px-1.5 font-mono text-xs sm:inline">⌘K</kbd>
           </button>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <AttentionChip />
-            <StatusChips />
+            <HealthDot />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">
+        <PracticeBanner />
+        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
           <ErrorBoundary resetKey={location.pathname}>
             <Routes>
-              <Route path="/" element={<ProductsPage />} />
+              <Route path="/" element={<HomePage />} />
+              <Route path="/new" element={<NewProductPage />} />
+              <Route path="/new/repository" element={<NewProductPage repository />} />
               <Route path="/products/:productId" element={<ProductPage />} />
               <Route path="/orders/:productId" element={<LegacyProductLink />} />
               <Route path="/outcomes" element={<OutcomesPage />} />
@@ -333,7 +389,7 @@ function Shell() {
   );
 }
 
-/** Links from before the rename (ADR-0029): /orders/<id> is now /products/<id>. */
+/** Links from before the rename (ADR-0029): /orders/<id> is now /products/<id>. Kept for v0.1.0 (UI-05, Saravana's call). */
 function LegacyProductLink() {
   const { productId = "" } = useParams();
   return <Navigate to={`/products/${productId}`} replace />;

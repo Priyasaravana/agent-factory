@@ -78,6 +78,7 @@ from agent_factory.models import (
     EditionView,
     EntryArtifactView,
     EnvironmentView,
+    EstimateView,
     EvalRun,
     EvalSuiteInput,
     Event,
@@ -91,6 +92,7 @@ from agent_factory.models import (
     FromGitHubInput,
     FromTemplateInput,
     HealthView,
+    IncidentResponse,
     InstallSkillInput,
     IntegrationView,
     LaneView,
@@ -107,6 +109,7 @@ from agent_factory.models import (
     Product,
     ProductDetail,
     ProductHistory,
+    ProductOverview,
     ProductOwnerInput,
     ProductSourceInput,
     ProductSpend,
@@ -259,15 +262,21 @@ def _station_views(f: Factory, change: Change, workflow_id: str) -> list[Station
 # ---------------------------------------------------------------- actions --
 @action("get_health", "Factory health and readiness", "GET", "/api/health")
 def get_health(f: Factory) -> HealthView:
+    from agent_factory.overview import factory_status
+
+    mode, model_auth = f.settings.factory_mode, f.settings.model_auth_configured()
+    sandbox, preflight = _sandbox_state(f), _preflight_state(f)
     return HealthView(
         status="ok",
-        mode=f.settings.factory_mode,
-        model_auth=f.settings.model_auth_configured(),
+        mode=mode,
+        model_auth=model_auth,
         github=_publish_token_available(f),
         active_changes=f.manager.active_count(),
-        sandbox=_sandbox_state(f)[0],
-        sandbox_detail=_sandbox_state(f)[1],
-        preflight=_preflight_state(f),
+        sandbox=sandbox[0],
+        sandbox_detail=sandbox[1],
+        preflight=preflight,
+        sign_in=f.settings.auth_mode == "gateway",
+        summary=factory_status(mode, model_auth, preflight, sandbox[0]),
     )
 
 
@@ -1068,6 +1077,65 @@ async def retire_product(f: Factory, product_id: str, body: RetireInput) -> Prod
 )
 def get_product_history(f: Factory, product_id: str) -> ProductHistory:
     return f.manager.retirer.history(_live_product(f, product_id))
+
+
+@action(
+    "get_product_overview",
+    "The product page's three answers: is it healthy (the app and its telemetry apart), what changed (the "
+    "release and incident timeline, newest first), and the one thing to do next",
+    "GET",
+    "/api/products/{product_id}/overview",
+)
+def get_product_overview(f: Factory, product_id: str) -> ProductOverview:
+    from agent_factory import overview, timeline
+
+    product = f.store.get_product(product_id)
+    if product is None or not overview.scope_ok(product):
+        raise FactoryError("product not found")
+    changes = f.store.list_changes(product_id)
+    ids = [c.id for c in changes]
+    version_of = {c.id: c.iteration for c in changes}
+    seals: dict[str, str] = {}
+    for c in changes:
+        seal = evidence.latest_seal(f.store, c.id)
+        if seal and seal.get("sha256"):
+            seals[c.id] = str(seal["sha256"])
+    ops = None
+    responses: list[IncidentResponse] = []
+    if product.target != ProductTarget.repo and not product.archived_at:
+        ops = f.manager.operations.view(product)
+        responses = ops.responses
+    entries = timeline.of_product(
+        f.store.events_with_key(ids, "release"),
+        f.store.events_with_key(ids, "rollback"),
+        f.store.list_operations(product.id, None, 500),
+        version_of,
+        seals,
+    )
+    first, rest = overview.primary(list_attention(f, product_id, include_optional=True))
+    health = overview.health(product, ops, responses, version_of)
+    return ProductOverview(
+        product_id=product.id,
+        status=overview.status_line(product, overview.newest(changes), confirmed_live=health.confirmed_live),
+        health=health,
+        next=first,
+        more=rest,
+        timeline=entries,
+    )
+
+
+@action(
+    "get_estimate",
+    "What a new product usually takes, from this factory's own recent deliveries (never a guess)",
+    "GET",
+    "/api/estimate",
+)
+async def get_estimate(f: Factory) -> EstimateView:
+    from agent_factory import overview
+    from agent_factory.outcomes import gather_deliveries
+
+    facts = await asyncio.to_thread(gather_deliveries, f.store, 90)
+    return overview.estimate(facts, f.settings.factory_mode)
 
 
 @action(
