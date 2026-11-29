@@ -54,6 +54,8 @@ def level_of(kind: str, message: str, data: Mapping[str, Any] | None) -> EventLe
             return EventLevel.warn
         return EventLevel.info
     if kind == "decision":
+        if "evidence_seal_failed" in d:  # the evidence couldn't be signed (ADR-0054): not sealed, a person acts
+            return EventLevel.error
         rb = d.get("rollback")
         if isinstance(rb, Mapping):  # production rolled back (ADR-0046): attention; a failed one is an error
             return EventLevel.error if rb.get("ok") is False else EventLevel.warn

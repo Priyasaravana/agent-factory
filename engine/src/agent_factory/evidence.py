@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -106,9 +107,14 @@ def build_pillar_index(folder: Path) -> dict[str, Any]:
     return {"_type": "agent-factory/pillar-index/v1", "pillars": list(index.values()), "other_files": other}
 
 
+def render_manifest(manifest: dict[str, Any]) -> bytes:
+    """manifest.json's exact bytes: what is hashed, signed and written."""
+    return json.dumps(manifest, indent=2, sort_keys=True).encode() + b"\n"
+
+
 def write_manifest(folder: Path, manifest: dict[str, Any]) -> str:
     """Write manifest.json and SHA256SUMS; return the manifest's SHA-256."""
-    body = json.dumps(manifest, indent=2, sort_keys=True).encode() + b"\n"
+    body = render_manifest(manifest)
     (folder / MANIFEST).write_bytes(body)
     sums = [f"{f['sha256']}  {f['path']}" for f in manifest["files"]]
     sums.append(f"{hashlib.sha256(body).hexdigest()}  {MANIFEST}")
@@ -207,9 +213,29 @@ def write_bundle(folder: Path, dest: Path) -> Path:
 
 
 # ------------------------------------------------------------------ sealing --
+SEAL_FAILED = "evidence_seal_failed"  # event data key: a seal that couldn't be signed (ADR-0054)
+
+
+class SealNotSigned(RuntimeError):
+    """The manifest couldn't be signed (the named signer unavailable, a KMS unreachable or refusing): nothing of
+    the new seal was written and the failure is on the change's record, with the reason."""
+
+
 def latest_seal(store: Any, change_id: str) -> dict[str, Any] | None:
     seals = store.events_with_key([change_id], "evidence_seal")
     return seals[-1][2] if seals else None
+
+
+def seal_problem(store: Any, change_id: str) -> str | None:
+    """Why the change's latest seal attempt wasn't signed, while no seal has succeeded since; else None."""
+    failed = store.events_with_key([change_id], SEAL_FAILED)
+    if not failed:
+        return None
+    sealed = store.events_with_key([change_id], "evidence_seal")
+    if sealed and sealed[-1][1] >= failed[-1][1]:
+        return None
+    reason = failed[-1][2].get("reason") if isinstance(failed[-1][2], dict) else None
+    return str(reason or "the evidence couldn't be signed")
 
 
 def verify_seal(data_dir: Path, change_id: str, seal: dict[str, Any] | None) -> Verification:
@@ -222,6 +248,13 @@ def verify_seal(data_dir: Path, change_id: str, seal: dict[str, Any] | None) -> 
         seal.get("signed_by") if seal else None,
         signing.trusted_keys(data_dir),
     )
+
+
+def _seal_reason(exc: BaseException) -> str:
+    """A short, printable reason for a seal that couldn't be signed (never a credential: signers' errors name
+    the key and the service, not what authenticated to it)."""
+    text = str(exc) or type(exc).__name__
+    return "".join(c for c in text if c.isprintable())[:300]
 
 
 def _pack_facts(cfg: Any, blueprint: str) -> dict[str, Any] | None:
@@ -288,10 +321,29 @@ async def seal(mgr: Any, change: Any, product: Any) -> str:
     }
     (folder / PILLAR_INDEX).write_text(json.dumps(build_pillar_index(folder), indent=2) + "\n")
     manifest = build_manifest(folder, facts, datetime.now(UTC))
-    digest = write_manifest(folder, manifest)
     from agent_factory import signing
 
-    signed_by = sign_manifest(folder, signing.signer_for(mgr.ws.data_dir))
+    # Signed before anything of the seal is written (ADR-0054): a signer that can't sign (a customer KMS
+    # unreachable, a lapsed licence) leaves the earlier seal and signature as they were, records why, and
+    # fails closed. Never signed with another key instead (`signing.signer_for`).
+    body = render_manifest(manifest)
+    try:
+        signer = signing.signer_for(mgr.ws.data_dir)
+        signature = signer.sign(body)
+        signed_by = signing.fingerprint(signer.public_blob())
+    except Exception as exc:  # noqa: BLE001 — every way signing fails is recorded the same way, then raised
+        reason = _seal_reason(exc)
+        mgr.store.add_event(
+            change.id,
+            EventKind.decision,
+            f"evidence not sealed: {reason}",
+            data={SEAL_FAILED: {"reason": reason, "signer": os.environ.get(signing.SIGNER_ENV, "") or "local"}},
+        )
+        raise SealNotSigned(reason) from exc
+    digest = write_manifest(folder, manifest)
+    if digest != hashlib.sha256(body).hexdigest():  # the bytes signed are the bytes written
+        raise SealNotSigned("manifest.json changed while it was sealed")
+    (folder / SIGNATURE).write_text(signature)
     t = manifest["totals"]
     mgr.store.add_event(
         change.id,

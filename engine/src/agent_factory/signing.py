@@ -19,7 +19,8 @@ engine's own user) and `signing_key.pub`. Rotating keeps every earlier public ke
 so evidence sealed before still verifies on the factory. The private key lives in the factory's data
 folder, so it is in the (encrypted) backups; someone with write access to that folder could sign. What
 signing adds is that a copy outside the factory can be checked against a fingerprint published
-elsewhere; a customer KMS signer (phase D) moves the key off the host. `Signer` is the seam for it.
+elsewhere; a customer KMS signer (ADR-0054, licensed) moves the key off the host. `Signer` is the seam for it,
+and `check` accepts the key types a KMS can hold (ECDSA P-256, RSA with SHA-2) beside ed25519.
 """
 
 from __future__ import annotations
@@ -34,8 +35,10 @@ from pathlib import Path
 from typing import Protocol
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +48,14 @@ SIG_SUFFIX = ".sig"
 HASH_ALG = "sha512"
 _MAGIC = b"SSHSIG"
 _KEY_TYPE = "ssh-ed25519"
+# Key types a signature may be made with (ADR-0054): ed25519 for the factory's own key; ECDSA P-256 and RSA for a
+# key held in a customer KMS, which can't hold ed25519 everywhere. Each is what OpenSSH's `ssh-keygen -Y verify`
+# checks too. Never SHA-1 RSA (`ssh-rsa` as a signature algorithm), never a curve other than P-256.
+ECDSA_P256 = "ecdsa-sha2-nistp256"
+SSH_RSA = "ssh-rsa"
+KEY_TYPES = (_KEY_TYPE, ECDSA_P256, SSH_RSA)
+SIG_ALGS = {_KEY_TYPE: (_KEY_TYPE,), ECDSA_P256: (ECDSA_P256,), SSH_RSA: ("rsa-sha2-512", "rsa-sha2-256")}
+RSA_MIN_BITS = 2048
 _ARMOR_BEGIN = "-----BEGIN SSH SIGNATURE-----"
 _ARMOR_END = "-----END SSH SIGNATURE-----"
 
@@ -69,13 +80,80 @@ def key_blob(raw_public: bytes) -> bytes:
     return _string(_KEY_TYPE.encode()) + _string(raw_public)
 
 
+def _mpint(n: int) -> bytes:
+    """An SSH mpint (RFC 4251 §5): two's complement, big-endian, no needless leading bytes."""
+    if n == 0:
+        return _string(b"")
+    raw = n.to_bytes((n.bit_length() + 8) // 8, "big")  # one spare bit keeps a positive number positive
+    return _string(raw)
+
+
+def _read_mpint(buf: bytes, at: int) -> tuple[int, int]:
+    raw, end = _read_string(buf, at)
+    if raw and raw[0] & 0x80:
+        raise ValueError("negative number in key or signature")
+    return int.from_bytes(raw, "big"), end
+
+
+def blob_of(public: object) -> bytes:
+    """Any accepted public key (cryptography object) in SSH wire format."""
+    if isinstance(public, Ed25519PublicKey):
+        return key_blob(public.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw))
+    if isinstance(public, ec.EllipticCurvePublicKey):
+        if not isinstance(public.curve, ec.SECP256R1):
+            raise ValueError(f"only P-256 ECDSA keys are accepted, not {public.curve.name}")
+        point = public.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        return _string(ECDSA_P256.encode()) + _string(b"nistp256") + _string(point)
+    if isinstance(public, rsa.RSAPublicKey):
+        if public.key_size < RSA_MIN_BITS:
+            raise ValueError(f"RSA keys need at least {RSA_MIN_BITS} bits")
+        n = public.public_numbers()
+        return _string(SSH_RSA.encode()) + _mpint(n.e) + _mpint(n.n)
+    raise ValueError("only ed25519, ECDSA P-256 and RSA keys are accepted")
+
+
+def key_type(blob: bytes) -> str:
+    kt, _ = _read_string(blob, 0)
+    return kt.decode(errors="replace")
+
+
+def public_key(blob: bytes) -> Ed25519PublicKey | ec.EllipticCurvePublicKey | rsa.RSAPublicKey:
+    """The key an SSH wire blob holds; raises ValueError for any key type or size not accepted."""
+    kt, at = _read_string(blob, 0)
+    name = kt.decode(errors="replace")
+    if name == _KEY_TYPE:
+        raw, end = _read_string(blob, at)
+        if len(raw) != 32 or end != len(blob):
+            raise ValueError("not an ed25519 key")
+        return Ed25519PublicKey.from_public_bytes(raw)
+    if name == ECDSA_P256:
+        curve, at = _read_string(blob, at)
+        point, end = _read_string(blob, at)
+        if curve != b"nistp256" or end != len(blob):
+            raise ValueError("not a P-256 ECDSA key")
+        try:
+            return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+        except ValueError as exc:
+            raise ValueError("not a valid P-256 point") from exc
+    if name == SSH_RSA:
+        e, at = _read_mpint(blob, at)
+        n, end = _read_mpint(blob, at)
+        if end != len(blob):
+            raise ValueError("trailing data in RSA key")
+        key = rsa.RSAPublicNumbers(e, n).public_key()
+        if key.key_size < RSA_MIN_BITS:
+            raise ValueError(f"RSA keys need at least {RSA_MIN_BITS} bits")
+        return key
+    raise ValueError(f"unsupported key type {name!r}")
+
+
 def fingerprint(blob: bytes) -> str:
     """`SHA256:…` as `ssh-keygen -l` prints it."""
     return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
 
 
 def public_line(blob: bytes) -> str:
-    return f"{_KEY_TYPE} {base64.b64encode(blob).decode()}"
+    return f"{key_type(blob)} {base64.b64encode(blob).decode()}"
 
 
 def allowed_signers_line(blob: bytes) -> str:
@@ -93,7 +171,9 @@ def signed_data(message: bytes, namespace: str = NAMESPACE) -> bytes:
     )
 
 
-def armor(pub_blob: bytes, raw_signature: bytes, namespace: str = NAMESPACE) -> str:
+def armor(pub_blob: bytes, raw_signature: bytes, namespace: str = NAMESPACE, sig_type: str = _KEY_TYPE) -> str:
+    """The armored SSHSIG text. `raw_signature` is the signature's own part in SSH form (for ECDSA: mpint r,
+    mpint s), `sig_type` its algorithm (`ssh-ed25519`, `ecdsa-sha2-nistp256`, `rsa-sha2-512`)."""
     blob = (
         _MAGIC
         + struct.pack(">I", 1)
@@ -101,7 +181,7 @@ def armor(pub_blob: bytes, raw_signature: bytes, namespace: str = NAMESPACE) -> 
         + _string(namespace.encode())
         + _string(b"")
         + _string(HASH_ALG.encode())
-        + _string(_string(_KEY_TYPE.encode()) + _string(raw_signature))
+        + _string(_string(sig_type.encode()) + _string(raw_signature))
     )
     b64 = base64.b64encode(blob).decode()
     lines = [b64[i : i + 70] for i in range(0, len(b64), 70)]
@@ -157,14 +237,34 @@ def raw_public(pub_blob: bytes) -> bytes:
 
 
 def blob_from_public_line(line: str) -> bytes:
-    """`ssh-ed25519 AAAA… [comment]` (or an allowed_signers line) to the key's wire blob."""
+    """`<key type> AAAA… [comment]` (or an allowed_signers line) to the key's wire blob, for an accepted type."""
     parts = line.split()
     for i, p in enumerate(parts[:-1]):
-        if p == _KEY_TYPE:
+        if p in KEY_TYPES:
             blob = base64.b64decode(parts[i + 1], validate=True)
-            raw_public(blob)  # refuses anything but an ed25519 key
+            if key_type(blob) != p:
+                raise ValueError("the key's type doesn't match its label")
+            public_key(blob)  # refuses any type or size not accepted
             return blob
-    raise ValueError("no ssh-ed25519 public key in the line")
+    raise ValueError("no accepted public key in the line")
+
+
+def _verify_raw(pub_blob: bytes, sig_type: str, raw: bytes, data: bytes) -> None:
+    """Check one SSH signature blob's raw part over `data`; raises InvalidSignature or ValueError."""
+    key = public_key(pub_blob)
+    if sig_type not in SIG_ALGS.get(key_type(pub_blob), ()):
+        raise ValueError(f"signature algorithm {sig_type!r} doesn't go with a {key_type(pub_blob)} key")
+    if isinstance(key, Ed25519PublicKey):
+        key.verify(raw, data)
+    elif isinstance(key, ec.EllipticCurvePublicKey):
+        r, at = _read_mpint(raw, 0)
+        sv, end = _read_mpint(raw, at)
+        if end != len(raw):
+            raise ValueError("trailing data in signature")
+        key.verify(encode_dss_signature(r, sv), data, ec.ECDSA(hashes.SHA256()))
+    else:
+        h: hashes.HashAlgorithm = hashes.SHA512() if sig_type == "rsa-sha2-512" else hashes.SHA256()
+        key.verify(raw, data, padding.PKCS1v15(), h)
 
 
 # ------------------------------------------------------------------ verifying --
@@ -189,14 +289,14 @@ def check(message: bytes, sig_text: str | None, trusted: set[bytes]) -> Check:
         return Check(present=False, reason="no signature")
     try:
         p = parse(sig_text)
-        raw = raw_public(p.pub_blob)
+        public_key(p.pub_blob)
     except ValueError as exc:
         return Check(present=True, reason=str(exc))
     c = Check(present=True, signer=p.fingerprint, trusted=p.pub_blob in trusted)
     if p.namespace != NAMESPACE:
         c.reason = f"signed for namespace {p.namespace!r}, not {NAMESPACE!r}"
         return c
-    if p.key_type != _KEY_TYPE or p.hash_alg not in ("sha512", "sha256"):
+    if p.key_type not in SIG_ALGS.get(key_type(p.pub_blob), ()) or p.hash_alg not in ("sha512", "sha256"):
         c.reason = "unsupported signature algorithm"
         return c
     data = (
@@ -211,8 +311,8 @@ def check(message: bytes, sig_text: str | None, trusted: set[bytes]) -> Check:
         )
     )
     try:
-        Ed25519PublicKey.from_public_bytes(raw).verify(p.raw_signature, data)
-    except InvalidSignature:
+        _verify_raw(p.pub_blob, p.key_type, p.raw_signature, data)
+    except (InvalidSignature, ValueError):
         c.reason = "the signature does not match"
         return c
     c.valid = True
@@ -223,7 +323,8 @@ def check(message: bytes, sig_text: str | None, trusted: set[bytes]) -> Check:
 
 # --------------------------------------------------------------------- signing --
 class Signer(Protocol):
-    """Signs evidence. Local key now; a customer KMS later (phase D) implements the same."""
+    """Signs evidence: the local key, or a key in a customer KMS (ADR-0054, licensed) implementing the same.
+    A signer may also say what it is (`kind`, e.g. "local" or "aws-kms") and which key (`key_ref`)."""
 
     def public_blob(self) -> bytes: ...
 
@@ -238,6 +339,9 @@ class Signer(Protocol):
 
 class LocalSigner:
     """An ed25519 key in the factory's data folder (`<data>/keys/evidence/`)."""
+
+    kind = "local"
+    key_ref = "<data>/keys/evidence/signing_key"
 
     def __init__(self, data_dir: Path | str) -> None:
         self.dir = Path(data_dir) / "keys" / "evidence"
@@ -337,7 +441,10 @@ def signer_for(data_dir: Path | str) -> Signer:
     name = os.environ.get(SIGNER_ENV, "").strip() or "local"
     if name == "local":
         return LocalSigner(data_dir)
-    signer = extensions.active().signer(data_dir, name)
+    try:
+        signer = extensions.active().signer(data_dir, name)
+    except Exception as exc:  # noqa: BLE001 — a signer that can't even be set up is unavailable, with its reason
+        raise SignerUnavailable(f"evidence signer {name!r} can't be set up: {str(exc)[:300]}") from exc
     if signer is None:
         raise SignerUnavailable(f"evidence signer {name!r} is configured but not loaded (see Settings → Edition)")
     return signer

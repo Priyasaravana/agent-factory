@@ -12,9 +12,11 @@ What it checks:
   1. the bundle is one folder, with no path that leaves it and no links;
   2. every file the manifest lists is there, with its size and SHA-256, and nothing else is;
   3. SHA256SUMS says the same as the manifest (so `sha256sum -c` agrees);
-  4. manifest.json.sig is an SSH signature (namespace agent-factory-evidence) over manifest.json;
+  4. manifest.json.sig is an SSH signature (namespace agent-factory-evidence) over manifest.json, by
+     an ed25519 key (the factory's own) or, from a customer KMS (ADR-0054), an ECDSA P-256 or RSA
+     (SHA-2, 2048 bits or more) key;
   5. the key that signed it is the one you trust: --key (a public key file, an allowed_signers
-     file or a `ssh-ed25519 AAAA…` line; several keys allowed) or --fingerprint. Get it from the
+     file or a `<key type> AAAA…` line; several keys allowed) or --fingerprint. Get it from the
      factory's Settings or `GET /api/evidence/key`, ideally published somewhere the factory can't
      change (a README, a repo). A key found inside the bundle is never trusted on its own.
 
@@ -47,6 +49,11 @@ SIGNATURE = MANIFEST + ".sig"
 SCHEMA = "agent-factory/evidence-manifest/v1"
 _MAGIC = b"SSHSIG"
 _KEY_TYPE = "ssh-ed25519"
+_ECDSA = "ecdsa-sha2-nistp256"
+_RSA = "ssh-rsa"
+# key type -> the signature algorithms accepted with it (never SHA-1 RSA, never a curve but P-256)
+SIG_ALGS = {_KEY_TYPE: (_KEY_TYPE,), _ECDSA: (_ECDSA,), _RSA: ("rsa-sha2-512", "rsa-sha2-256")}
+RSA_MIN_BITS = 2048
 
 OK, FAILED, CANT_CHECK, UNPINNED = 0, 1, 2, 3
 
@@ -144,6 +151,43 @@ class Sig:
     namespace: str
     hash_alg: str
     raw: bytes
+    sig_type: str = _KEY_TYPE
+
+    @property
+    def key_type(self) -> str:
+        return _read_string(self.pub_blob, 0)[0].decode(errors="replace")
+
+
+def _mpint(buf: bytes, at: int) -> tuple[int, int]:
+    raw, at = _read_string(buf, at)
+    if raw and raw[0] & 0x80:
+        raise ValueError("negative number in key or signature")
+    return int.from_bytes(raw, "big"), at
+
+
+def _check_key(pub: bytes) -> str:
+    """The blob's key type if it's one we accept (shape and size checked); raises ValueError otherwise."""
+    kt, at = _read_string(pub, 0)
+    name = kt.decode(errors="replace")
+    if name == _KEY_TYPE:
+        raw, at = _read_string(pub, at)
+        if len(raw) != 32:  # noqa: PLR2004 — an ed25519 public key
+            raise ValueError("not an ed25519 key")
+    elif name == _ECDSA:
+        curve, at = _read_string(pub, at)
+        point, at = _read_string(pub, at)
+        if curve != b"nistp256" or len(point) != 65 or point[0] != 4:  # noqa: PLR2004 — uncompressed P-256 point
+            raise ValueError("not a P-256 ECDSA key")
+    elif name == _RSA:
+        _e, at = _mpint(pub, at)
+        n, at = _mpint(pub, at)
+        if n.bit_length() < RSA_MIN_BITS:
+            raise ValueError(f"RSA keys need at least {RSA_MIN_BITS} bits")
+    else:
+        raise ValueError(f"unsupported key type {name!r}")
+    if at != len(pub):
+        raise ValueError("trailing data in the public key")
+    return name
 
 
 def parse_signature(text: str) -> Sig:
@@ -161,24 +205,25 @@ def parse_signature(text: str) -> Sig:
     sig, at = _read_string(buf, at)
     kt, s = _read_string(sig, 0)
     raw, s = _read_string(sig, s)
-    pkt, p = _read_string(pub, 0)
-    praw, p = _read_string(pub, p)
-    if at != len(buf) or s != len(sig) or p != len(pub):
+    if at != len(buf) or s != len(sig):
         raise ValueError("trailing data in signature")
-    if kt.decode() != _KEY_TYPE or pkt.decode() != _KEY_TYPE or len(praw) != 32:
-        raise ValueError("only ssh-ed25519 signatures are accepted")
-    return Sig(pub, ns.decode(), alg.decode(), raw)
+    key_type = _check_key(pub)
+    if kt.decode(errors="replace") not in SIG_ALGS[key_type]:
+        raise ValueError(f"signature algorithm {kt.decode(errors='replace')!r} is not accepted for a {key_type} key")
+    return Sig(pub, ns.decode(), alg.decode(), raw, kt.decode())
 
 
 def keys_from_text(text: str) -> list[bytes]:
-    """Every ssh-ed25519 key in a public key file, an allowed_signers file or one line."""
+    """Every accepted key (ed25519, ECDSA P-256, RSA) in a public key file, an allowed_signers file or one line."""
     out = []
     for line in text.splitlines():
         parts = line.split()
         for i, p in enumerate(parts[:-1]):
-            if p == _KEY_TYPE:
+            if p in SIG_ALGS:
                 try:
-                    out.append(base64.b64decode(parts[i + 1], validate=True))
+                    blob = base64.b64decode(parts[i + 1], validate=True)
+                    if _check_key(blob) == p:
+                        out.append(blob)
                 except ValueError:
                     pass
                 break
@@ -189,7 +234,10 @@ def _crypto_check(message: bytes, sig: Sig) -> bool | None:
     """True/False with the `cryptography` package; None when it isn't installed."""
     try:
         from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
     except ImportError:
         return None
     hfun = {"sha512": hashlib.sha512, "sha256": hashlib.sha256}.get(sig.hash_alg)
@@ -197,11 +245,28 @@ def _crypto_check(message: bytes, sig: Sig) -> bool | None:
         return False
     data = _MAGIC + _string(sig.namespace.encode()) + _string(b"") + _string(sig.hash_alg.encode())
     data += _string(hfun(message).digest())
-    _, at = _read_string(sig.pub_blob, 0)
-    raw_pub, _ = _read_string(sig.pub_blob, at)
+    kt, at = _read_string(sig.pub_blob, 0)
     try:
-        Ed25519PublicKey.from_public_bytes(raw_pub).verify(sig.raw, data)
-    except InvalidSignature:
+        if kt.decode() == _KEY_TYPE:
+            raw_pub, _ = _read_string(sig.pub_blob, at)
+            Ed25519PublicKey.from_public_bytes(raw_pub).verify(sig.raw, data)
+        elif kt.decode() == _ECDSA:
+            _curve, at = _read_string(sig.pub_blob, at)
+            point, _ = _read_string(sig.pub_blob, at)
+            r, s_at = _mpint(sig.raw, 0)
+            sv, s_end = _mpint(sig.raw, s_at)
+            if s_end != len(sig.raw):
+                return False
+            key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+            key.verify(encode_dss_signature(r, sv), data, ec.ECDSA(hashes.SHA256()))
+        elif kt.decode() == _RSA:
+            e, at = _mpint(sig.pub_blob, at)
+            n, _ = _mpint(sig.pub_blob, at)
+            h = hashes.SHA512() if sig.sig_type == "rsa-sha2-512" else hashes.SHA256()
+            rsa.RSAPublicNumbers(e, n).public_key().verify(sig.raw, data, padding.PKCS1v15(), h)
+        else:
+            return False
+    except (InvalidSignature, ValueError):
         return False
     return True
 
@@ -213,7 +278,8 @@ def _ssh_keygen_check(message: bytes, sig_text: str, pub_blob: bytes) -> bool | 
         return None
     with tempfile.TemporaryDirectory() as d:
         allowed = Path(d) / "allowed_signers"
-        allowed.write_text(f'{NAMESPACE} namespaces="{NAMESPACE}" {_KEY_TYPE} {base64.b64encode(pub_blob).decode()}\n')
+        key_type = _read_string(pub_blob, 0)[0].decode()
+        allowed.write_text(f'{NAMESPACE} namespaces="{NAMESPACE}" {key_type} {base64.b64encode(pub_blob).decode()}\n')
         sig = Path(d) / SIGNATURE
         sig.write_text(sig_text)
         cmd = [
@@ -397,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         "--key",
         action="append",
         default=[],
-        help="trusted public key: a file or a `ssh-ed25519 …` line",
+        help="trusted public key: a file or a `<key type> AAAA…` line (ed25519, ECDSA P-256 or RSA)",
     )
     ap.add_argument(
         "--fingerprint",
@@ -418,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
         text = Path(k).read_text() if os.path.isfile(k) else k
         found = keys_from_text(text)
         if not found:
-            print(f"verify-evidence: no ssh-ed25519 key in {k!r}", file=sys.stderr)
+            print(f"verify-evidence: no accepted public key in {k!r}", file=sys.stderr)
             return CANT_CHECK
         keys += found
     r = check(a.bundle, keys, a.fingerprint, a.allow_unsigned, a.tool)

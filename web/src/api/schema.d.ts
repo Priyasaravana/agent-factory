@@ -964,6 +964,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changes/{change_id}/evidence/seal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seal a stopped change's evidence again, after a seal that couldn't be signed (a customer KMS unreachable, a lapsed licence; ADR-0054); the product's creator, its owner or an admin
+         * @description Seal a stopped change's evidence again, after a seal that couldn't be signed (a customer KMS unreachable, a lapsed licence; ADR-0054); the product's creator, its owner or an admin
+         */
+        post: operations["reseal_change_evidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/changes/{change_id}/calls/{name}/transcript": {
         parameters: {
             query?: never;
@@ -2505,7 +2525,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "answer_questions" | "align" | "approve_risk" | "accept_risk" | "approve_schema" | "resume" | "factory_hold" | "wait" | "feedback" | "fix_ci" | "address_feedback" | "incident" | "upkeep" | "retire";
+            kind: "answer_questions" | "align" | "approve_risk" | "accept_risk" | "approve_schema" | "resume" | "factory_hold" | "wait" | "feedback" | "fix_ci" | "address_feedback" | "incident" | "upkeep" | "retire" | "reseal";
             /** Title */
             title: string;
             /**
@@ -3702,6 +3722,13 @@ export interface components {
             fingerprint?: string | null;
             /** Public Key */
             public_key?: string | null;
+            /**
+             * Kind
+             * @default local
+             */
+            kind: string;
+            /** Key Ref */
+            key_ref?: string | null;
             /** Allowed Signers */
             allowed_signers?: string | null;
             /** Retired */
@@ -3718,6 +3745,8 @@ export interface components {
             sealed_at?: string | null;
             /** Sha256 */
             sha256?: string | null;
+            /** Seal Problem */
+            seal_problem?: string | null;
             /** Status At Seal */
             status_at_seal?: string | null;
             /** Commit */
@@ -4583,7 +4612,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "answer_questions" | "align" | "approve_risk" | "accept_risk" | "approve_schema" | "resume" | "factory_hold" | "wait" | "feedback" | "fix_ci" | "address_feedback" | "incident" | "upkeep" | "retire";
+            kind: "answer_questions" | "align" | "approve_risk" | "accept_risk" | "approve_schema" | "resume" | "factory_hold" | "wait" | "feedback" | "fix_ci" | "address_feedback" | "incident" | "upkeep" | "retire" | "reseal";
             /** Title */
             title: string;
             /**
@@ -8239,6 +8268,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reseal_change_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceView"];
                 };
             };
             /** @description Validation Error */

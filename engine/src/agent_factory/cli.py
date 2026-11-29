@@ -214,18 +214,33 @@ def _evidence_key(action: str, confirm: bool) -> None:
     from agent_factory.settings import Settings
 
     s = Settings()
-    signer = signing.LocalSigner(Path(s.data_dir or load_factory_config(s).factory.data_dir))
+    data_dir = Path(s.data_dir or load_factory_config(s).factory.data_dir)
+    try:
+        signer = signing.signer_for(data_dir)  # the local key, or the named one (a customer KMS, ADR-0054)
+    except signing.SignerUnavailable as exc:
+        sys.exit(str(exc))
     if action == "rotate":
+        if not isinstance(signer, signing.LocalSigner):
+            sys.exit(
+                f"the evidence key is held in {getattr(signer, 'kind', 'an extension')}: rotate it there (a new key "
+                "version), put the old fingerprint in AGENT_FACTORY_KMS_ALSO_TRUST and point AGENT_FACTORY_KMS_KEY "
+                "at the new one (ADR-0054)"
+            )
         if not confirm:
             sys.exit("rotating makes a new signing key; publish its fingerprint again. Re-run with --confirm.")
         old, new = signer.rotate()
         print(json.dumps({"retired": old, "fingerprint": new}))
         return
-    blob = signer.public_blob()
+    try:
+        blob = signer.public_blob()
+    except Exception as exc:  # noqa: BLE001 — a KMS that can't be reached: say so, no traceback
+        sys.exit(f"the evidence key can't be read: {exc}")
+    print(f"held in:         {getattr(signer, 'kind', 'extension')} ({getattr(signer, 'key_ref', '')})")
     print(f"fingerprint:     {signing.fingerprint(blob)}")
     print(f"public key:      {signing.public_line(blob)}")
     print(f"allowed_signers: {signing.allowed_signers_line(blob)}")
-    for fp in (signing.fingerprint(b) for b in signer.retired()):
+    others = signer.retired() if isinstance(signer, signing.LocalSigner) else sorted(signer.trusted() - {blob})
+    for fp in (signing.fingerprint(b) for b in others):
         print(f"retired, still trusted: {fp}")
 
 

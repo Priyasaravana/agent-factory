@@ -362,8 +362,12 @@ class Retirer:
             {"decommission": retire.SCHEMA, "product": product.id, "retired_by": r.requested_by},
             now,
         )
+        # signed before it is written (ADR-0054): a signer that can't sign holds the step here, nothing half-sealed
+        signer = signing.signer_for(data_dir)
+        signature = signer.sign(evidence.render_manifest(manifest))
         r.record_sha256 = evidence.write_manifest(folder, manifest)
-        r.record_signed_by = evidence.sign_manifest(folder, signing.signer_for(data_dir))
+        (folder / evidence.SIGNATURE).write_text(signature)
+        r.record_signed_by = signing.fingerprint(signer.public_blob())
         r.finished_at = now  # the moment the record states
         intact = sum(1 for v in ev.values() if v["intact"])
         return (
