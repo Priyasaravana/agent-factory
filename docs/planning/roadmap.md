@@ -675,8 +675,22 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   fastapi-service 1.3.0 and nextjs-web 1.7.0 on the contract with trace context, the bridge (`TELEMETRY_LOGS_INGEST`)
   and the boundary for logs and spans. The PR #224 review follow-up adds fail-closed exporter diagnostics,
   finite metric labels, post-validation station outcomes and persistent trace parentage. The Mac acceptance
-  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. **Next:** O4 (collector modes and engine-owned
-  egress), O5, O6; then O7 live (Saravana).
+  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. O1–O3 merged
+  2026-11-29 (#224).
+  🟡 **O4–O6 built 2026-12-01 on `feat/phase-c-telemetry-o4-o6`** ([ADR-0055](../adr/0055-telemetry-egress-and-readback.md),
+  proposed; asked for by Saravana 2026-12-01 with the rest of the build): `Product.telemetry` (off | existing |
+  bundled), engine-owned egress adapters (`telemetry/egress.py`: ten mechanisms, API detection, fail-closed plan,
+  labelled and hashed objects), the factory-owned collector chart (`cluster/charts/telemetry-collector`, checked by
+  `collector.chart_problems` in CI `charts`), readback by owner after every release (`app_network.after_release`
+  brought under it: what the factory didn't make is held as `foreign_egress`, never deleted), the live enforcement
+  probe and its evidence (`telemetry-egress.json`); O5: fastapi-service 1.4.0 and nextjs-web 1.8.0 emit
+  `http.server.request.duration` beside the old counter, the watch reads `_count` with a legacy fallback,
+  `GET /api/operations/old-counter`; O6: the Telemetry card on the product page, `GET|PUT /api/products/{id}/telemetry`,
+  hop-by-hop Test connection (`telemetry/connection.py`) with isolation-declaring query adapters
+  (`telemetry/backends.py`), the two-factory test (`tests/test_telemetry_tenancy.py`). **Not built:** the factory's own
+  collector in compose (it exports with `OTEL_*` already), a per-pod token in existing mode (refused by design),
+  `otelcol validate` in CI. **Left for Saravana:** pin the cluster images (`scripts/pin-images.py --resolve --write`),
+  then [verify O4–O6](../upgrading.md#verify-telemetry-o4o6) and O7 live.
 - **Done when:** the core image builds and passes CI without `licensed/`; the enterprise image loads an extension
   with a valid key and refuses it with an invalid one; O7's live validation passes (a log line's trace id matches
   the evidence manifest, Test connection reaches "Verified at destination" and names the backend hop when it fails,

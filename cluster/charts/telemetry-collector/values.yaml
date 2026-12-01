@@ -1,0 +1,14 @@
+# Set by the engine (telemetry/collector.values); the defaults keep the least-privilege profile and
+# `scripts/check-charts.py` fails the chart on any departure from it.
+image:
+  reference: ""          # repository@sha256:… (required; a tag alone is refused)
+config: ""               # the collector configuration, rendered by the engine
+credentialsSecret: ""    # the name of an existing Secret; never a value
+credentialsKey: AF_TELEMETRY_TOKEN
+factoryId: ""
+productId: ""
+selector:
+  app.kubernetes.io/name: agent-factory-collector
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 500m, memory: 256Mi}
