@@ -237,7 +237,10 @@ def create_app(factory: Factory | None = None) -> FastAPI:
     settings = factory.settings if factory else Settings()
     # gateway mode refuses to start without the gateway proof (S-01): never headers on trust alone
     proof = read_proof(settings.gateway_proof_file) if settings.auth_mode == "gateway" else None
-    app.add_middleware(IdentityMiddleware, mode=settings.auth_mode, proof=proof)
+    from agent_factory.telemetry import factory_id
+
+    scope = (lambda: factory_id(factory.store)) if factory is not None else None
+    app.add_middleware(IdentityMiddleware, mode=settings.auth_mode, proof=proof, factory_id=scope)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],

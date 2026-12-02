@@ -48,6 +48,8 @@ export default function SkillsPage() {
 
   const builtin = skills.data?.filter((s) => s.source === "builtin") ?? [];
   const imported = skills.data?.filter((s) => s.source === "github") ?? [];
+  // UI-42: the import form opens on demand, so the page leads with the skills themselves
+  const [importing, setImporting] = useState(false);
 
   return (
     <div className="stack">
@@ -59,39 +61,53 @@ export default function SkillsPage() {
           published again.
         </p>
         {!isAdmin && <p className="note">Only admins can import, update or remove skills.</p>}
-        <h3>Import from GitHub</h3>
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            doPreview.mutate(src);
-          }}
-        >
-          <input
-            aria-label="skill repo"
-            placeholder="owner/repo"
-            value={src.repo}
-            onChange={(e) => setSrc({ ...src, repo: e.target.value })}
-          />
-          <input
-            aria-label="skill path"
-            placeholder="path/to/skill (folder with SKILL.md)"
-            value={src.path}
-            onChange={(e) => setSrc({ ...src, path: e.target.value })}
-            style={{ flex: 1 }}
-          />
-          <input
-            aria-label="skill ref"
-            placeholder="branch, tag or commit"
-            value={src.ref}
-            onChange={(e) => setSrc({ ...src, ref: e.target.value })}
-          />
-          <button disabled={!src.repo || doPreview.isPending}>{doPreview.isPending ? "Fetching…" : "Review"}</button>
-        </form>
-        <p className="muted small">
-          Public repos work as-is. Private repos use a read-only <code>SKILLS_GITHUB_TOKEN</code> from{" "}
-          <code>.env</code>; it is never stored or shown.
-        </p>
+        {isAdmin && !importing && (
+          <button className="w-fit" onClick={() => setImporting(true)}>
+            Import a skill
+          </button>
+        )}
+        {importing && (
+          <div role="dialog" aria-label="Import a skill" className="grid gap-2 rounded-lg border p-3">
+            <div className="row spread">
+              <h3 className="m-0">Import a skill from GitHub</h3>
+              <button type="button" className="secondary" onClick={() => setImporting(false)}>
+                Cancel
+              </button>
+            </div>
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                doPreview.mutate(src);
+              }}
+            >
+              <input
+                aria-label="skill repo"
+                placeholder="owner/repo"
+                value={src.repo}
+                onChange={(e) => setSrc({ ...src, repo: e.target.value })}
+              />
+              <input
+                aria-label="skill path"
+                placeholder="path/to/skill (folder with SKILL.md)"
+                value={src.path}
+                onChange={(e) => setSrc({ ...src, path: e.target.value })}
+                style={{ flex: 1 }}
+              />
+              <input
+                aria-label="skill ref"
+                placeholder="branch, tag or commit"
+                value={src.ref}
+                onChange={(e) => setSrc({ ...src, ref: e.target.value })}
+              />
+              <button disabled={!src.repo || doPreview.isPending}>{doPreview.isPending ? "Fetching…" : "Review"}</button>
+            </form>
+            <p className="muted small">
+              Public repos work as-is. Private repos use a read-only <code>SKILLS_GITHUB_TOKEN</code> from{" "}
+              <code>.env</code>; it is never stored or shown.
+            </p>
+          </div>
+        )}
         {err && <p className="error">{err.message}</p>}
       </section>
 

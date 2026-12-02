@@ -259,6 +259,31 @@ phase E before the rehearsal.
   to do); UI-24's remaining fields (resume time on the waiting banner, spend beside the budget, strategy on the
   release card, the spec's approver, the PR's merge state).
 
+## Built: slices 4–6, the factory scope and UI-24 (2026-12-01, `feat/phase-d-compliance-ui`)
+- **Insights (slice 4):** the page is titled Insights; three numbers lead (time to deliver, changes that failed or
+  needed rescue, cost per delivered change), each read against the baselines this install recorded
+  (`Baselines`, kept in the store's meta by `agent-factory baselines`); "Last N days · updated M ago" under the
+  title (UI-31); fix loops per delivery under engineering details (UI-32); everything else under engineering details,
+  with one line saying where it is.
+- **Factory settings (slice 5):** `GET /api/factory-settings`, the first admin-only read (`identity.ADMIN_READS`), built
+  on `settings_view.APPROVED` (an allowlist; a new config field is hidden until added), each value's source (`default`
+  or `local`), credentials as `configured | missing | not needed` only; the read-only Settings page under Factory.
+  The workflow editor in tabs (Stations, Approvals, Agents, Docs, Evaluation) with the publish bar kept on top and
+  "start over from a template" folded under Stations (UI-41); skill import on demand (UI-42); the Integrations page
+  leads with a readiness summary and opens every stack's checks on demand, Environments under engineering details
+  (UI-43); no ADR numbers in UI text (UI-40). UI-45: unchanged for now (fields kept for API clients).
+- **Sign-in and the site (slice 6):** one sentence on what the factory does; the help line no longer tells everyone
+  to run a host command (UI-50). The static site is in `site/` (no build step, no third-party requests), published
+  in phase E (UI-60).
+- **Factory scope:** the engine resolves every request to its own factory; an `X-Auth-Factory` assertion (only a
+  shared shell, through the gateway) that isn't this factory's id answers 404 for every `/api` path but health
+  (`identity.out_of_scope`); nginx clears the header from browsers; `GET /api/scope` gives the UI its scope, every
+  query-cache key is hashed with it and a change of scope clears the cache (`web/src/scope.ts`). Tested with two
+  factories (`engine/tests/test_factory_scope.py`).
+- **UI-24:** the resume time on a paused change, the spend counted against the change budget, the PR's merge state
+  and who merged it, when retiring started. The spec's approver and the release strategy were already shown.
+- **Still to do:** the rehearsal by a person (Saravana), and its seeded incident in practice mode.
+
 ## Open questions for Saravana
 1. ~~Which direction~~ **Decided 2026-11-28: the recommended mix.**
 2. Advanced as a per-user switch (proposed), or only "Details" sections per page? *Built as proposed: a per-user

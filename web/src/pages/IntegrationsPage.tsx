@@ -9,6 +9,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { ago } from "../lib/time";
 import { cn } from "../lib/utils";
+import { useAdvanced } from "../simple";
 
 const TONE: Record<string, string> = { ready: "ok", degraded: "warn", failed: "bad", unknown: "muted" };
 const ICON: Record<string, ReactNode> = {
@@ -19,6 +20,7 @@ const ICON: Record<string, ReactNode> = {
 
 export default function IntegrationsPage() {
   const qc = useQueryClient();
+  const { advanced } = useAdvanced();
   const preflight = useQuery({
     queryKey: ["preflight"],
     queryFn: () => unwrap(api.GET("/api/preflight")),
@@ -52,7 +54,7 @@ export default function IntegrationsPage() {
       <Problems error={recheck.error ?? preflight.error ?? null} />
 
       {preflight.isLoading && <div className="h-40 animate-pulse rounded-xl bg-muted" />}
-      {preflight.data?.map((v) => <PreflightCard key={v.blueprint} view={v} />)}
+      {preflight.data && <ReadinessSummary views={preflight.data} />}
 
       {delivery.data && (
         <Card>
@@ -109,7 +111,7 @@ export default function IntegrationsPage() {
 
       <EditionCard />
 
-      {delivery.data && (
+      {delivery.data && advanced && (
         <Card>
           <CardHeader>
             <div>
@@ -149,6 +151,61 @@ export default function IntegrationsPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+/**
+ * UI-43: a summary first ("Everything a change needs is ready · 1 warning"), with what isn't ready shown straight
+ * away; every stack's full list of checks opens on demand.
+ */
+function ReadinessSummary({ views }: { views: PreflightView[] }) {
+  const checks = views.flatMap((v) => v.checks.map((c) => ({ ...c, blueprint: v.blueprint })));
+  const failed = checks.filter((c) => c.state === "failed");
+  const warned = checks.filter((c) => c.state === "degraded");
+  const headline = failed.length
+    ? `${failed.length} check${failed.length > 1 ? "s" : ""} failing: new work is refused until fixed`
+    : "Everything a change needs is ready";
+  const note = warned.length ? ` · ${warned.length} warning${warned.length > 1 ? "s" : ""}` : "";
+  const seen = new Set<string>();
+  const problems = [...failed, ...warned].filter((c) => {
+    const k = `${c.id}|${(c.reasons ?? []).join()}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return (
+    <Card data-testid="readiness-summary">
+      <CardHeader>
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            {failed.length ? ICON.failed : warned.length ? ICON.degraded : ICON.ready}
+            {headline}
+            {note}
+          </CardTitle>
+          <CardDescription>
+            {checks.length} checks across {views.length} stack{views.length === 1 ? "" : "s"}
+            {views[0] ? ` · checked ${ago(views[0].checked_at)}` : ""}
+          </CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {problems.length > 0 && (
+          <ul className="m-0 grid list-none gap-1 p-0">
+            {problems.map((c) => (
+              <CheckRow key={`${c.blueprint}-${c.id}`} check={c} />
+            ))}
+          </ul>
+        )}
+        <details>
+          <summary className="cursor-pointer text-sm text-muted-foreground">Every check, per stack</summary>
+          <div className="mt-3 grid gap-3">
+            {views.map((v) => (
+              <PreflightCard key={v.blueprint} view={v} />
+            ))}
+          </div>
+        </details>
+      </CardContent>
+    </Card>
   );
 }
 
