@@ -131,6 +131,8 @@ class Release(BaseModel):
     # told from the other colour's; None: in place, one Deployment
     color: str | None = None
     at: datetime
+    # When rollback made this release healthy again. The original delivery time still orders candidates.
+    restored_at: datetime | None = None
 
 
 class Validation(BaseModel):
@@ -1835,7 +1837,18 @@ class HealthSample(BaseModel):
 
 
 OperationKind = Literal[
-    "backup", "restore", "upkeep", "alert", "recovered", "retire", "owner", "respond", "restored", "resolved"
+    "backup",
+    "restore",
+    "upkeep",
+    "alert",
+    "recovered",
+    "retire",
+    "owner",
+    "respond",
+    "restored",
+    "resolved",
+    "diagnose",
+    "mirror",
 ]
 
 

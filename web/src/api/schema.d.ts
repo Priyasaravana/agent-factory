@@ -4447,7 +4447,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "backup" | "restore" | "upkeep" | "alert" | "recovered" | "retire" | "owner" | "respond" | "restored" | "resolved";
+            kind: "backup" | "restore" | "upkeep" | "alert" | "recovered" | "retire" | "owner" | "respond" | "restored" | "resolved" | "diagnose" | "mirror";
             /**
              * At
              * Format: date-time
@@ -5336,6 +5336,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Restored At */
+            restored_at?: string | null;
         };
         /** ReorderStationsInput */
         ReorderStationsInput: {

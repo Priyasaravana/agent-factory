@@ -1,9 +1,22 @@
-# Agent Factory: handoff (updated 2026-11-29)
+# Agent Factory: handoff (updated 2026-12-01)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-29)
+## Current state (2026-12-01)
+- **Review update (2026-12-02):** Incident records identify the failed release and keep diagnosis outside sealed evidence. The signed mirror distinguishes restoration time from delivery time, matches product IDs, and records retirement.
+- **Phase A, the rest of incident response slice 0 and factory continuity (#236), in review on
+  `feat/phase-a-recovery-continuity`** (2026-12-01, from main `4f556a9`; [ADR-0057](../adr/0057-factory-continuity.md),
+  proposed). Code map: `respond.py` (`previous_release`, the `rollback` rung, `CODE_DEFECT`, `proven_defect`),
+  `engine/operations.py` (`previous_release`, `_rollback_compat`, the rollback in `_act`, `_raise_defect`,
+  `mirror_soon`), `engine/diagnose.py`, `ledger.defect_item`, `continuity.py` (record, canonical bytes, domain-separated
+  signing, `read_mirror`), `engine/mirror.py` (push), `config.ContinuityConfig`, CLI `mirror verify|promote`,
+  `continuity`, `factory-drill --rto-minutes --rpo-minutes`; `scripts/rollback-from-mirror.py`,
+  `scripts/site-loss-drill.sh`, `make site-loss-drill`, [docs/recovery.md](../recovery.md). Tests:
+  `tests/test_recovery.py`, `tests/test_operations.py` (the rollback end to end). Decisions on proposals (flagged in
+  the PR): a proven defect starts a bug change only with `upkeep_start: auto`; the diagnosis uses the judgement model,
+  four turns. **Live checks (Saravana):** a mirror repository, then the site-loss drill (failover and failback) to close
+  #236.
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`

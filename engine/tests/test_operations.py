@@ -358,7 +358,7 @@ async def test_a_crash_with_the_recorded_release_is_restarted_once_then_held_for
     await readings(f, p, n=4, start=start + timedelta(minutes=5))
     assert _ran(f, p) == ["restart"], "each step once per incident"
     [r] = f.manager.operations.view(f.store.get_product(p.id)).responses
-    assert r.state == "mitigating" and "rolling back to an earlier release" in r.held
+    assert r.state == "mitigating" and "no earlier healthy release to roll back to" in r.held
     holds = [x for x in _respond_records(f, p) if x.data.get("hold")]
     assert len(holds) == 1, "a hold is said once, not on every reading"
     app, ctx, c = await _client(f)
@@ -1020,3 +1020,58 @@ async def test_ready_for_production_once_it_is_watched_and_a_restore_is_proven(m
         assert any(x.startswith("availability target: 99% of health checks") for x in r["proven"])
         assert any(x.startswith("restore proven (drill on ") for x in r["proven"])
     await ctx.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("compat", ["additive", "unsure"])
+async def test_a_release_that_fails_after_a_restart_rolls_back_and_proves_a_code_defect(
+    make_factory, monkeypatch, compat
+):
+    """Ladder step 3 (stations-and-teams slice 0, next): the newer release crashes, a restart doesn't hold, the
+    previous healthy release restores service. The schema change between them is additive, so the factory rolls back
+    by itself; restored there, the code defect is proven and a bug item is raised, linked to the incident."""
+    f, ex, p = await delivered(make_factory, OpsExecutor(heal_on=()))
+    _drill_passed(f)
+    first = f.store.get_change(p.latest_change_id)
+    first.deployed = first.deployed.model_copy(update={"at": datetime.now(UTC) - timedelta(hours=3)})
+    f.store.save_change(first)
+    second = f.manager.feedback(p.id, "Add tags to bookmarks.")
+    assert await wait_run(f, second.id, 90) == ChangeStatus.awaiting_feedback
+    p = f.store.get_product(p.id)
+    first_release = f.manager.operations.previous_release(p)
+    assert first_release is not None and p.release.change_id == second.id
+    p.release.at = datetime.now(UTC) - timedelta(hours=1)
+    f.store.save_product(p)
+    ex.helm.drift[p.slug] = {"crash": "CrashLoopBackOff", "crash_persists": True, "crash_until_rollback": True}
+    ex.down = True
+    start = datetime.now(UTC) - timedelta(minutes=30)
+    await readings(f, p, n=5, start=start, every=FAST)
+    assert _ran(f, p) == ["restart"]
+    if compat == "unsure":
+
+        async def unsure(*_):
+            return "unsure"
+
+        monkeypatch.setattr(f.manager.operations, "_rollback_compat", unsure)
+    await readings(f, p, n=4, start=start + timedelta(minutes=5))
+    if compat == "unsure":
+        assert _ran(f, p) == ["restart"], "automatic rollback waits for the owner's decision"
+        await f.manager.operations.respond_now(f.store.get_product(p.id), "bob")
+        start = datetime.now(UTC) - timedelta(minutes=10)
+    assert _ran(f, p) == ["restart", "rollback"]
+    assert f.store.get_product(p.id).release.change_id == first_release.change_id, "the healthy record moved back"
+    ex.down = False
+    await readings(f, p, n=4, start=start + timedelta(minutes=10), every=FAST)
+    await asyncio.sleep(0.3)  # the defect is raised in the background
+    defects = [i for i in f.store.list_work_items(p.id) if i.category == "defect"]
+    assert len(defects) == 1 and defects[0].change_kind == "bug" and "proven" in defects[0].title
+    assert f"iteration {second.iteration} failed in production" in defects[0].detail
+    rollback = next(r for r in f.store.list_operations(p.id, "respond", 10) if r.data.get("step") == "rollback")
+    assert rollback.data["rolled_back_from"]["change_id"] == second.id
+    from agent_factory import evidence
+
+    seal = evidence.latest_seal(f.store, second.id)
+    assert evidence.verify_seal(f.manager.ws.data_dir, second.id, seal).intact
+    assert any("agent_call" in row.data for row in f.store.list_operations(p.id, "diagnose", 5))
+    restored = f.store.list_operations(p.id, "restored", 5)
+    assert restored and restored[0].data.get("by_step") == "rollback"
+    assert restored[0].data["classification"].startswith("code defect")
