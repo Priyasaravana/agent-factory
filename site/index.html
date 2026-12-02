@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Software Factory: own the evidence, not the agent</title>
+<meta name="description" content="A self-hosted, open-core factory where agents build and run software, judged by an engine that seals the evidence, from the first request to retirement.">
+<style>
+:root{--fg:#14171a;--muted:#5b6470;--bg:#fbfbfa;--card:#fff;--line:#e3e5e8;--accent:#3b5bdb}
+@media (prefers-color-scheme:dark){:root{--fg:#e9ebee;--muted:#a3abb5;--bg:#111315;--card:#181b1e;--line:#2a2e33;--accent:#8ea6ff}}
+*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:980px;margin:0 auto;padding:0 1.25rem 4rem}
+header{padding:4rem 0 2rem}h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.1;margin:0 0 1rem;letter-spacing:-.02em}
+.lede{font-size:1.2rem;color:var(--muted);max-width:42rem}
+h2{font-size:1.5rem;margin:3rem 0 1rem}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.25rem}
+.card h3{margin:0 0 .4rem;font-size:1.05rem}.card p{margin:0;color:var(--muted)}
+ol.journey{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}
+ol.journey li{border:1px solid var(--line);border-radius:999px;padding:.25rem .8rem;background:var(--card)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto;font-size:.9rem}
+a{color:var(--accent)}.cta{display:inline-block;margin-top:1rem;padding:.6rem 1.1rem;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);text-align:left;padding:.5rem;vertical-align:top}
+footer{border-top:1px solid var(--line);padding:2rem 1.25rem;color:var(--muted);text-align:center;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p><strong>Agent Software Factory</strong> · open core · self-hosted</p>
+  <h1>Let agents build and run your software, and prove what they did.</h1>
+  <p class="lede">A self-hosted factory that manages a product's whole life, from the first request to retirement.
+  Agents do the work; an engine judges the outcome and seals the evidence. Own the evidence, not the agent.</p>
+  <a class="cta" href="https://github.com/Priyasaravana/agent-factory#quick-start">Try it in practice mode</a>
+</header>
+
+<h2>From inception to retirement</h2>
+<ol class="journey" aria-label="The journey">
+  <li>Ask</li><li>Design</li><li>Develop</li><li>Test</li><li>Secure</li><li>Deliver</li><li>Operate</li><li>Recover</li><li>Improve</li><li>Retire</li>
+</ol>
+<p>Every stage is a station a team owns, worked by agents and by the tools that team already uses. Everyone reads the same product record: what is live, who owns it, how it recovers, what needs attention.</p>
+
+<h2>Three things you can check yourself</h2>
+<div class="grid">
+  <div class="card"><h3>The engine judges</h3><p>Hidden scenarios the builder never sees, diff-based change risk, a safety floor nobody can remove. Readiness is computed from evidence, never claimed by an agent.</p></div>
+  <div class="card"><h3>A record you verify</h3><p>Every change seals its evidence and signs it. Download the bundle and check it on your own machine with <code>ssh-keygen</code> or a standard-library script.</p></div>
+  <div class="card"><h3>It runs what it builds</h3><p>Delivery, monitoring, restore drills, incident response and retirement are part of the same record, not someone else's dashboard.</p></div>
+</div>
+
+<h2>Quick start</h2>
+<pre>git clone https://github.com/Priyasaravana/agent-factory
+cd agent-factory
+make up        # practice mode: no cloud account needed</pre>
+
+<h2>Open source and enterprise</h2>
+<table>
+  <thead><tr><th></th><th>Open source (Apache-2.0)</th><th>Enterprise (licensed)</th></tr></thead>
+  <tbody>
+    <tr><td>The factory, every station, the safety floor, sandboxing</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Signed evidence and the standalone verifier</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Telemetry on open standards</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Single sign-on (OIDC, SAML)</td><td></td><td>✓</td></tr>
+    <tr><td>Audit export to your SIEM</td><td></td><td>✓</td></tr>
+    <tr><td>Evidence signed with your KMS</td><td></td><td>✓</td></tr>
+    <tr><td>Compliance report pack (aligned with ISO/IEC 27001 and SOC 2)</td><td></td><td>✓</td></tr>
+  </tbody>
+</table>
+<p>Safety is never a paid feature.</p>
+
+<h2>Security, licence, contributing</h2>
+<div class="grid">
+  <div class="card"><h3>Security</h3><p>Report a vulnerability privately: see <a href="https://github.com/Priyasaravana/agent-factory/blob/main/SECURITY.md">SECURITY.md</a>.</p></div>
+  <div class="card"><h3>Licence</h3><p>Apache-2.0 outside <code>licensed/</code>; the licensed folder is under a commercial licence. <a href="https://github.com/Priyasaravana/agent-factory/blob/main/LICENSE">LICENSE</a></p></div>
+  <div class="card"><h3>Contributing</h3><p>Issues and pull requests are welcome, with a DCO sign-off. <a href="https://github.com/Priyasaravana/agent-factory/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a></p></div>
+</div>
+</main>
+<footer>Agent Software Factory · the name is a working title until the trademark check (phase E).</footer>
+</body>
+</html>

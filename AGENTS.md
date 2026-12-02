@@ -423,3 +423,13 @@
   the id beside the name (`created_by_uid`, `requested_by_uid`), and checks of "is this the same person" go through
   `identity.is_person`, never a bare name comparison. Tests in `licensed/tests/test_siem_delivery.py` and
   `engine/tests/test_identity.py`.
+- Report packs and the compliance pack (ADR-0056): a licensed `report_pack` renders from a change's sealed evidence only
+  after the core verified the seal (`download_change_report`), from a copy, never writing into `artifacts/<change>/`.
+  The compliance pack (`licensed/…/compliance`) states facts read from named evidence files and maps them to controls
+  (evidenced | partial | gap | not covered; absent is never a pass), says "aligned with", never "compliant", and keeps
+  control descriptions in our own words. A new control or framework gets a case in `licensed/tests/test_compliance.py`.
+- Factory scope (plans/ui-redesign.md): every request is about this factory. An `X-Auth-Factory` assertion that isn't
+  this factory's id answers 404 for every `/api` path but the public ones (`identity.out_of_scope`); nginx clears the
+  header from browsers. Admin-only reads are listed in `identity.ADMIN_READS` (`/api/factory-settings`, built on the
+  `settings_view.APPROVED` allowlist: a new config field is hidden until added, credentials are a status only). The UI
+  hashes every query key with the scope (`web/src/scope.ts`). Tests in `engine/tests/test_factory_scope.py`.

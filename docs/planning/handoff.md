@@ -1,9 +1,23 @@
-# Agent Factory: handoff (updated 2026-11-29)
+# Agent Factory: handoff (updated 2026-12-01)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-29)
+## Current state (2026-12-01)
+- **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
+- **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, in review on
+  `feat/phase-d-compliance-ui`** (2026-12-01, from main `4f556a9`; [ADR-0056](../adr/0056-compliance-report-pack.md),
+  proposed). Code map: `licensed/…/compliance` (`facts`, `CONTROLS`, `judge`, `build`, `html_report`, `csv_report`,
+  `CompliancePack`, `GatedPack`), registered in `agent_factory_licensed.FEATURES`; core actions `list_report_packs`,
+  `download_change_report`, `get_factory_settings` (`settings_view.py`), `get_scope`; `identity.out_of_scope`,
+  `ADMIN_READS`, `FACTORY_HEADER`; `baselines.record` / `recorded`, `OutcomesView.baselines`; web
+  `pages/OutcomesPage.tsx` (`Headline`), `pages/SettingsPage.tsx`, `scope.ts` (`scopedHash`, `enterScope`),
+  `pages/WorkflowEditPage.tsx` tabs, `pages/IntegrationsPage.tsx` (`ReadinessSummary`), `pages/SkillsPage.tsx`,
+  `pages/LoginPage.tsx`; `site/`. Tests: `licensed/tests/test_compliance.py`, `test_edition.py`,
+  `engine/tests/test_report_packs.py`, `test_factory_scope.py`. Decisions taken on proposals (flagged in the PR): UI-45
+  fields kept; the site waits for phase E; Insights' baselines come from `agent-factory baselines` (run it once).
+  **Live checks (Saravana):** a `compliance` licence on the enterprise image, then download a report from a delivered
+  change's evidence; the person's rehearsal.
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`

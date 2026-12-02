@@ -177,10 +177,11 @@ def _baselines(days: int, install: str, version: str, into: str) -> None:
 
     s = Settings()
     data_dir = Path(s.data_dir or load_factory_config(s).factory.data_dir)
-    view = outcomes(SqliteStateStore(data_dir / "factory.db"), days=days)
-    text = baselines.section(
-        view, install=install or "this install", version=version or "unknown", taken=datetime.now(UTC)
-    )
+    store = SqliteStateStore(data_dir / "factory.db")
+    view = outcomes(store, days=days)
+    now = datetime.now(UTC)
+    text = baselines.section(view, install=install or "this install", version=version or "unknown", taken=now)
+    baselines.record(store, view, now)  # what Insights compares against (UI-30)
     sys.stdout.write(baselines.write_into(sys.stdin.read(), text) if into == "-" else text)
 
 

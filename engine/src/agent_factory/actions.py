@@ -87,6 +87,7 @@ from agent_factory.models import (
     EvidenceKeyView,
     EvidenceView,
     ExtensionView,
+    FactorySettingsView,
     FeedbackFixView,
     FeedbackInput,
     FromGitHubInput,
@@ -119,6 +120,7 @@ from agent_factory.models import (
     ReadinessView,
     ReadyForView,
     ReorderStationsInput,
+    ReportPackView,
     RepoSourceInput,
     RepoSourcesView,
     RepoSourceView,
@@ -134,6 +136,7 @@ from agent_factory.models import (
     ScopePresetInfo,
     ScreenshotRun,
     ScreenshotsView,
+    SettingSection,
     SkillDetail,
     SkillInfo,
     SkillSourceInput,
@@ -320,10 +323,13 @@ def get_config(f: Factory) -> ConfigView:
     "/api/outcomes",
 )
 async def get_outcomes(f: Factory, days: Annotated[int, Query(ge=1, le=365)] = 30) -> OutcomesView:
+    from agent_factory import baselines
     from agent_factory.outcomes import outcomes
 
     # reads every change and its timeline: off the event loop (the store is thread-safe)
-    return await asyncio.to_thread(outcomes, f.store, days)
+    view = await asyncio.to_thread(outcomes, f.store, days)
+    view.baselines = baselines.recorded(f.store)
+    return view
 
 
 @action("list_products", "List products, newest first (evaluation products are not listed)", "GET", "/api/products")
@@ -3007,3 +3013,113 @@ def agent_tools_server(f: Factory) -> Any:
 
 
 from agent_factory import decision_actions as _decision_actions  # noqa: E402, F401 - registers its actions
+
+
+# ------------------------------------------------------------- report packs (phase D) --
+@action(
+    "list_report_packs",
+    "The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; "
+    "none in core)",
+    "GET",
+    "/api/report-packs",
+)
+def list_report_packs(f: Factory) -> list[ReportPackView]:
+    from agent_factory import extensions
+
+    return [ReportPackView(id=str(p.id), title=str(p.title)) for p in extensions.active().report_packs]
+
+
+@action(
+    "download_change_report",
+    "Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and "
+    "signature; a zip of the report files. Never written into the evidence folder; the product's creator, its "
+    "owner or an admin",
+    "GET",
+    "/api/changes/{change_id}/reports/{pack_id}",
+)
+def download_change_report(f: Factory, change_id: str, pack_id: str) -> Response:
+    import zipfile
+
+    from agent_factory import extensions
+
+    change = f.store.get_change(change_id)
+    if not change:
+        raise FactoryError("change not found")
+    _may_steer(f, change.product_id)
+    pack = next((p for p in extensions.active().report_packs if str(p.id) == pack_id), None)
+    if pack is None:
+        raise InvalidRequestError(f"no report pack {pack_id!r} in this edition")
+    seal = evidence.latest_seal(f.store, change_id)
+    if seal is None:
+        raise InvalidRequestError("no sealed evidence yet: it is sealed when the change stops")
+    data_dir = f.manager.ws.data_dir
+    folder = data_dir / "artifacts" / change_id
+    with tempfile.TemporaryDirectory(prefix="report-") as tmp:
+        import shutil
+
+        from agent_factory import signing
+
+        snapshot = Path(tmp) / "evidence"
+        if not folder.is_dir() or folder.is_symlink():
+            raise InvalidRequestError("the sealed evidence folder is unavailable")
+        shutil.copytree(
+            folder, snapshot, ignore=lambda src, names: [name for name in names if (Path(src) / name).is_symlink()]
+        )
+        verified = evidence.verify(snapshot, seal.get("sha256"), seal.get("signed_by"), signing.trusted_keys(data_dir))
+        if not verified.intact:
+            raise InvalidRequestError("the sealed evidence doesn't verify: a report is never built from it")
+        if not verified.signed:
+            (snapshot / evidence.SIGNATURE).unlink(missing_ok=True)
+        try:
+            files = pack.render(snapshot)
+        except PermissionError as exc:  # the licence lapsed while running
+            raise InvalidRequestError(str(exc)) from exc
+    fd, out = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in sorted(files.items()):
+            if "/" in name or name.startswith("."):
+                continue  # a pack names flat files only
+            z.writestr(name, data)
+        z.writestr("evidence-manifest.sha256", f"{seal['sha256']}\n")
+    return FileResponse(
+        out,
+        media_type="application/zip",
+        filename=f"{pack_id}-{change_id}.zip",
+        background=BackgroundTask(os.unlink, out),
+    )
+
+
+@action(
+    "get_factory_settings",
+    "What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the "
+    "shipped default or config.local.yaml), and for credentials only whether they are configured",
+    "GET",
+    "/api/factory-settings",
+)
+def get_factory_settings(f: Factory) -> FactorySettingsView:
+    from agent_factory import settings_view
+    from agent_factory.telemetry import factory_id
+
+    if not current_identity().is_admin:  # also refused by the identity middleware in gateway mode
+        raise PermissionError("admin role required")
+    local = f.cfg.local_overrides
+    sections = settings_view.view(f.cfg, local, lambda ref: f.manager.secrets.available(ref)[0])
+    return FactorySettingsView(
+        factory_id=factory_id(f.store),
+        sections=[SettingSection.model_validate(s) for s in sections],
+        local_override=bool(local),
+    )
+
+
+@action(
+    "get_scope",
+    "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. "
+    "The UI keys its caches to it and clears them when it changes",
+    "GET",
+    "/api/scope",
+)
+def get_scope(f: Factory) -> dict[str, str]:
+    from agent_factory.telemetry import factory_id
+
+    return {"factory_id": factory_id(f.store)}

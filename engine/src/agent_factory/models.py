@@ -690,8 +690,19 @@ class AppQuality(BaseModel):
     pillars: list[PillarScore] = Field(default_factory=list)
 
 
+class Baselines(BaseModel):
+    """The G0 baselines recorded on this install (`agent-factory baselines`): what Insights compares against (UI-30)."""
+
+    lead_time_p50_s: float | None = None
+    change_failure_rate: float | None = None
+    cost_per_delivery_usd: float | None = None
+    taken_at: datetime | None = None
+    changes: int = 0
+
+
 class OutcomesView(BaseModel):
     window_days: int
+    baselines: Baselines | None = None  # Insights' three numbers are read against these (UI-30)
     since: datetime
     generated_at: datetime
     # delivery (DORA-style, see docs/outcomes.md for the exact definitions)
@@ -1039,6 +1050,36 @@ class EvidenceFile(BaseModel):
     path: str
     sha256: str
     bytes: int
+
+
+class SettingField(BaseModel):
+    """One approved config field (UI-44): its effective value, or for a credential only its status."""
+
+    path: str
+    label: str
+    value: Any = None
+    credential: Literal["configured", "missing", "not needed"] | None = None
+    source: Literal["default", "local"]
+
+
+class SettingSection(BaseModel):
+    section: str
+    fields: list[SettingField]
+
+
+class FactorySettingsView(BaseModel):
+    """What the factory is set to, for its admins (UI-44): approved fields only, never a secret or its reference."""
+
+    factory_id: str
+    sections: list[SettingSection]
+    local_override: bool  # config.local.yaml is in use
+
+
+class ReportPackView(BaseModel):
+    """A report a licensed report pack can render from a change's sealed evidence (ADR-0051 `report_pack`)."""
+
+    id: str
+    title: str
 
 
 class EvidenceView(BaseModel):

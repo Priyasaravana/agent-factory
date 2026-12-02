@@ -65,7 +65,7 @@ export default function LoginPage() {
               Agent Software Factory
             </h1>
             <p className="m-0 mt-1 text-sm text-muted-foreground">
-              Sign in to continue
+              Turns what your team asks for into running software, with a record you can check yourself.
             </p>
           </div>
         </div>
@@ -111,8 +111,7 @@ export default function LoginPage() {
           <LogIn /> {busy ? "Signing in…" : "Sign in"}
         </Button>
         <p className="m-0 text-center text-xs text-muted-foreground">
-          Locked out? An admin can reset your password, or on the host run{" "}
-          <code>make reset-admin</code>.
+          Locked out? An admin can reset your password.
         </p>
       </form>
     </div>
