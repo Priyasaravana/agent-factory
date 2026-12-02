@@ -3050,19 +3050,28 @@ def download_change_report(f: Factory, change_id: str, pack_id: str) -> Response
     if pack is None:
         raise InvalidRequestError(f"no report pack {pack_id!r} in this edition")
     seal = evidence.latest_seal(f.store, change_id)
-    v = evidence.verify_seal(f.manager.ws.data_dir, change_id, seal)
-    if not v.sealed or seal is None:
+    if seal is None:
         raise InvalidRequestError("no sealed evidence yet: it is sealed when the change stops")
-    if not v.intact or (v.signed and not v.signature_ok):
-        raise InvalidRequestError("the sealed evidence doesn't verify: a report is never built from it")
-    folder = f.manager.ws.data_dir / "artifacts" / change_id
+    data_dir = f.manager.ws.data_dir
+    folder = data_dir / "artifacts" / change_id
     with tempfile.TemporaryDirectory(prefix="report-") as tmp:
-        copy = Path(tmp) / "evidence"  # the pack reads a copy: nothing it does can touch the sealed folder
         import shutil
 
-        shutil.copytree(folder, copy)
+        from agent_factory import signing
+
+        snapshot = Path(tmp) / "evidence"
+        if not folder.is_dir() or folder.is_symlink():
+            raise InvalidRequestError("the sealed evidence folder is unavailable")
+        shutil.copytree(
+            folder, snapshot, ignore=lambda src, names: [name for name in names if (Path(src) / name).is_symlink()]
+        )
+        verified = evidence.verify(snapshot, seal.get("sha256"), seal.get("signed_by"), signing.trusted_keys(data_dir))
+        if not verified.intact:
+            raise InvalidRequestError("the sealed evidence doesn't verify: a report is never built from it")
+        if not verified.signed:
+            (snapshot / evidence.SIGNATURE).unlink(missing_ok=True)
         try:
-            files = pack.render(copy)
+            files = pack.render(snapshot)
         except PermissionError as exc:  # the licence lapsed while running
             raise InvalidRequestError(str(exc)) from exc
     fd, out = tempfile.mkstemp(suffix=".zip")

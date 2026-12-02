@@ -5454,6 +5454,32 @@
         }
       }
     },
+    "/api/scope": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "description": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "operationId": "get_scope",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Get Scope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hooks/github": {
       "post": {
         "tags": [

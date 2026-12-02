@@ -11,7 +11,8 @@ let current = "";
 
 /** The cache key's hash, prefixed with the factory id (pure but for the module's current scope). */
 export function scopedHash(key: QueryKey, factoryId: string = current): string {
-  return hashKey([factoryId, ...key]);
+  // The auth lookup resolves the scope, so its key must stay stable across scope changes.
+  return key[0] === "me" ? hashKey(key) : hashKey([factoryId, ...key]);
 }
 
 /** Set the scope the server answered; clears the cache when it changed (a different factory, or the first load
@@ -23,19 +24,19 @@ export function enterScope(client: QueryClient, factoryId: string): boolean {
   } catch {
     /* storage off: per visit only */
   }
-  const changed = (current && current !== factoryId) || (stored && stored !== factoryId);
+  const changed = current !== factoryId || (stored !== "" && stored !== factoryId);
   current = factoryId;
   try {
     localStorage.setItem(KEY, factoryId);
   } catch {
     /* ignore */
   }
-  if (changed) client.clear();
+  if (changed) client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
   return Boolean(changed);
 }
 
 /** Signing out leaves no factory's data behind. */
 export function leaveScope(client: QueryClient): void {
   current = "";
-  client.clear();
+  client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
 }

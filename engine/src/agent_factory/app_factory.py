@@ -239,7 +239,10 @@ def create_app(factory: Factory | None = None) -> FastAPI:
     proof = read_proof(settings.gateway_proof_file) if settings.auth_mode == "gateway" else None
     from agent_factory.telemetry import factory_id
 
-    scope = (lambda: factory_id(factory.store)) if factory is not None else None
+    def scope() -> str | None:
+        active = holder.get("f", factory)
+        return factory_id(active.store) if active is not None else None
+
     app.add_middleware(IdentityMiddleware, mode=settings.auth_mode, proof=proof, factory_id=scope)
     app.add_middleware(
         CORSMiddleware,

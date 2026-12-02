@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from conftest import PRODUCT, wait_run
+from conftest import GATEWAY_PROOF, PRODUCT, wait_run
 from test_access import ADMIN, MEMBER
 from test_api import _client
 
@@ -21,19 +21,41 @@ def test_scope_is_decided_by_the_server():
     a, b = "a" * 32, "b" * 32
     assert not identity.out_of_scope(None, a), "a standalone install: no assertion, its own factory"
     assert not identity.out_of_scope(a, a)
+    assert identity.out_of_scope("", a)
     assert identity.out_of_scope(b, a)
     assert identity.out_of_scope("../../a", a) and identity.out_of_scope(a.upper(), a)
     assert identity.requires_admin("GET", "/api/factory-settings")
     assert not identity.requires_admin("GET", "/api/products")
 
 
-async def test_links_into_another_factory_answer_404(make_factory):
+async def test_links_into_another_factory_answer_404(make_factory, monkeypatch):
     fa, fb = make_factory(), make_factory()
     for f in (fa, fb):
         f.settings.auth_mode = "gateway"
     _, _, ca = await _client(fa)
-    _, _, cb = await _client(fb)
-    async with ca, cb:
+    # Exercise the production entry point, where the factory is created by the lifespan.
+    from contextlib import asynccontextmanager
+
+    from httpx import ASGITransport, AsyncClient
+
+    from agent_factory import app_factory
+
+    monkeypatch.setenv("AUTH_MODE", "gateway")
+    monkeypatch.setenv("GATEWAY_PROOF_FILE", str(fb.settings.gateway_proof_file))
+    monkeypatch.setattr(app_factory, "build_factory", lambda: fb)
+    app = app_factory.create_app()
+
+    @asynccontextmanager
+    async def live_client():
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test", headers={"X-Gateway-Proof": GATEWAY_PROOF}
+            ) as client,
+        ):
+            yield client
+
+    async with ca, live_client() as cb:
         a_id, b_id = factory_id(fa.store), factory_id(fb.store)
         assert a_id != b_id
         product = (await cb.post("/api/products", json=PRODUCT.model_dump(), headers=ADMIN)).json()["product"]

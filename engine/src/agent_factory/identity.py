@@ -116,7 +116,7 @@ def out_of_scope(asserted: str | None, own: str | None) -> bool:
     """Whether a request is about another factory (pure). No assertion: the standalone install, always its own
     factory. An assertion that isn't this factory's id, or isn't an id at all, is out of scope: everything answers
     404, never 403, so a link into another factory doesn't confirm that anything exists there."""
-    if not asserted:
+    if asserted is None:
         return False
     return not (FACTORY_PATTERN.fullmatch(asserted) and own and hmac.compare_digest(asserted, own))
 
@@ -154,9 +154,10 @@ class IdentityMiddleware:
             # only the gateway sends it; a malformed one is a fault, never read as "no id" (which matches by name)
             await _deny(send, 401, "sign in required")
             return
-        if path not in PUBLIC_PATHS and self.factory_id is not None:
+        asserted = headers.get(FACTORY_HEADER)
+        if path not in PUBLIC_PATHS and asserted is not None:
             # roles are per factory: an admin of another factory is nobody here, and nothing here exists for them
-            if out_of_scope(headers.get(FACTORY_HEADER), self.factory_id()):
+            if out_of_scope(asserted, self.factory_id() if self.factory_id is not None else None):
                 await _deny(send, 404, "not found")
                 return
         if path not in PUBLIC_PATHS:

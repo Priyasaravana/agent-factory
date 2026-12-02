@@ -184,9 +184,10 @@ def facts(folder: Path) -> dict[str, Fact]:
     if isinstance(scan, dict):
         counts = scan.get("counts") or {}
         action = str(scan.get("action") or "")
+        has_verdict = bool(action) and isinstance(scan.get("counts"), dict)
         put(
             "image_scan",
-            action in ("pass", "accept", "") and not counts.get("CRITICAL"),
+            (action == "pass" and not counts.get("CRITICAL")) if has_verdict else None,
             f"image scan: {action or 'recorded'}; "
             + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "no findings"),
             "image-scan.json",

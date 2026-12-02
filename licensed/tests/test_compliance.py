@@ -97,6 +97,11 @@ def test_a_contradicting_fact_is_a_gap_and_a_missing_one_is_never_assumed(tmp_pa
     assert rows(rep)[f"{compliance.SOC2}|CC6.6"]["state"] == "not covered"
 
 
+def test_an_image_scan_without_a_verdict_is_not_positive_evidence(tmp_path):
+    rep = compliance.build(bundle(tmp_path, **{"image-scan.json": {}}))
+    assert rows(rep)[f"{compliance.ISO}|A.8.8"]["state"] == "partial"
+
+
 def test_an_unapproved_spec_is_reported_not_hidden(tmp_path):
     rep = compliance.build(
         bundle(tmp_path, manifest={"run": {"id": "c", "status": "awaiting_feedback", "requested_by": "p"}})

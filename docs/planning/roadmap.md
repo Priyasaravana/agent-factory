@@ -684,6 +684,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   reaches telemetry).
 
 **Phase D. First paid features (by 2026-12-14)**
+- **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
   🟡 **SSO part 1, OIDC, built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;

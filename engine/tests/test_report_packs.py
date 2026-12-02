@@ -24,6 +24,7 @@ class FakePack:
 
     def render(self, evidence_folder: Path) -> dict[str, bytes]:
         self.seen.append(evidence_folder)
+        assert not (evidence_folder / "unsealed-link.txt").exists()
         (evidence_folder / "scribble.txt").write_text("a pack can't touch the sealed folder")
         return {"report.html": b"<p>aligned with</p>", "../escape.txt": b"no"}
 
@@ -51,11 +52,12 @@ async def test_a_report_renders_from_a_verified_seal_and_leaves_the_evidence_unt
             product = (await c.post("/api/products", json=PRODUCT.model_dump(), headers=MEMBER)).json()["product"]
             change_id = product["latest_change_id"]
             assert await wait_run(f, change_id) == ChangeStatus.awaiting_feedback
+            folder = f.manager.ws.data_dir / "artifacts" / change_id
+            (folder / "unsealed-link.txt").symlink_to(folder / "events.jsonl")
             r = await c.get(f"/api/changes/{change_id}/reports/compliance", headers=MEMBER)
             assert r.status_code == 200, r.text
             z = zipfile.ZipFile(io.BytesIO(r.content))
             assert sorted(z.namelist()) == ["evidence-manifest.sha256", "report.html"], "flat names only"
-            folder = f.manager.ws.data_dir / "artifacts" / change_id
             assert pack.seen and pack.seen[0] != folder, "the pack reads a copy"
             assert not (folder / "scribble.txt").exists()
             seal = evidence.latest_seal(f.store, change_id)

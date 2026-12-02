@@ -4,6 +4,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-12-01)
+- **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
 - **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, in review on
   `feat/phase-d-compliance-ui`** (2026-12-01, from main `4f556a9`; [ADR-0056](../adr/0056-compliance-report-pack.md),
   proposed). Code map: `licensed/…/compliance` (`facts`, `CONTROLS`, `judge`, `build`, `html_report`, `csv_report`,
