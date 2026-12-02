@@ -166,7 +166,7 @@ def _read_commands(kubectl: str, ns: str, apis: set[str]) -> list[str]:
     for api, resource, cluster in egress.READ_BACK:
         if api.startswith("rbac."):
             continue  # bindings: `app_network.after_release` judges them by the same owner test, just before
-        if api.startswith("networking.k8s.io/") or api in apis:
+        if api == "networking.k8s.io/v1" or api in apis:
             out.append(f"{kubectl} get {resource} -o json" if cluster else f"{kubectl} -n {ns} get {resource} -o json")
     return out
 

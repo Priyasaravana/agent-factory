@@ -668,12 +668,10 @@ def classify(
             else:
                 out.ignored.append(found)
             continue
-        if managed and labels.get(FACTORY_ID) not in (None, factory_id):
-            out.ignored.append(found)  # another factory's: not ours to judge or touch
-            continue
+        other_factory = managed and labels.get(FACTORY_ID) not in (None, factory_id)
         opens = widens(doc, ns, ns_labels)
         found.opens = opens or ""
-        mine = ann.get(HELM_RELEASE) == release and ann.get(HELM_NAMESPACE) == ns and where == ns
+        mine = not other_factory and ann.get(HELM_RELEASE) == release and ann.get(HELM_NAMESPACE) == ns and where == ns
         if opens and mine:
             out.release.append(found)
         elif opens:

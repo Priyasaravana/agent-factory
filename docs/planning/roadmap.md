@@ -643,6 +643,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 **Phase C. Open core seam (by 2026-12-04)** · code split **confirmed by Saravana 2026-11-26**: one repo with
 `licensed/` under a custom commercial licence (not ELv2 or BSL); telemetry (O1–O7, below) after the seam, on its own branch
 ([plans/open-source-release.md](plans/open-source-release.md))
+- **Review (2026-12-02):** Owner-aware cluster read-back and OTLP partial rejections are checked on the branch.
 - `LICENSE` (Apache-2.0 with a directory map), the `licensed/` folder with its own licence, the CI guard, the
   extension entry points, the offline licence key, two signed images (core, enterprise) with SBOMs from one tag.
   🟡 **Built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`

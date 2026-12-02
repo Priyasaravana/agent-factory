@@ -4,6 +4,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-12-01)
+- **Review update (2026-12-02):** Read-back receives the live release name, the OTLP probe preserves the response body, and the sandbox carries the verified cross-spawn patch.
 - **Phase C, telemetry O4–O6, in review on `feat/phase-c-telemetry-o4-o6`** (2026-12-01, from main `4f556a9`;
   [ADR-0055](../adr/0055-telemetry-egress-and-readback.md), proposed). Code map: `telemetry/egress.py` (mechanisms,
   `plan`, `render`, `classify`, `cases`, `judge_enforcement`), `collector.py` (config, values, `pod_env`,

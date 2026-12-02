@@ -109,6 +109,16 @@ def shared() -> tuple[Backend, backends.LokiQuery, backends.LokiQuery]:
 # -------------------------------------------------------------------------------------------- hop by hop
 
 
+def test_otlp_response_body_is_separate_from_the_status():
+    status, body = connection.parse_send('{"partialSuccess":{"rejectedLogRecords":"1"}}\nHTTP 200\n')
+    assert not connection.judge_export(status, body)[0]
+    status, body = connection.parse_send("HTTP 200\n\nHTTP 503\n")
+    assert status == 503
+    assert not connection.judge_export(status, body)[0]
+    assert not connection.judge_export(200, "<html>login</html>")[0]
+    assert connection.judge_export(200, "{}")[0]
+
+
 async def test_an_accepted_and_stored_record_is_verified_at_destination():
     b, a, _ = shared()
     got = await connect(SET, FA, collector(b, "tenant-a"), a)

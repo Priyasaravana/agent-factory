@@ -216,12 +216,12 @@ def test_readback_per_adapter(mech):
     foreign = _widening_policy(kind, "platform-allow", namespace=NS, labels={"team": "platform"})
     rb = _classify([*docs, foreign], want)
     assert [f.name for f in rb.foreign] == ["platform-allow"] and not rb.release
-    # 6. another factory's identically named object: ignored
-    theirs = copy.deepcopy(docs[-1])
-    theirs["metadata"]["labels"][egress.FACTORY_ID] = OTHER_FID
-    theirs["spec"]["other"] = 1
+    # A widening policy from another factory is foreign even if its Helm labels match this release.
+    theirs = _widening_policy(
+        kind, "other-factory-policy", **helm, labels={egress.MANAGED_BY: egress.OURS, egress.FACTORY_ID: OTHER_FID}
+    )
     rb = _classify([*docs, theirs], want)
-    assert not (rb.foreign or rb.release or rb.drifted), mech
+    assert [f.name for f in rb.foreign] == ["other-factory-policy"] and not rb.release and not rb.drifted, mech
 
 
 def test_a_cluster_scoped_policy_that_widens_holds_and_one_that_doesnt_is_ignored():

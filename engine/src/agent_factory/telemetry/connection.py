@@ -72,10 +72,12 @@ def judge_export(status: int, body: str) -> tuple[bool, str]:
         return False, f"the collector answered HTTP {status}" if status else "the collector could not be reached"
     try:
         doc = json.loads(body) if body.strip() else {}
-    except ValueError:
-        doc = {}
-    partial = doc.get("partialSuccess") or doc.get("partial_success") or {}
-    rejected = int(partial.get("rejectedLogRecords") or partial.get("rejected_log_records") or 0)
+        if not isinstance(doc, dict):
+            raise ValueError("expected an OTLP response object")
+        partial = doc.get("partialSuccess") or doc.get("partial_success") or {}
+        rejected = int(partial.get("rejectedLogRecords") or partial.get("rejected_log_records") or 0)
+    except (ValueError, TypeError, AttributeError):
+        return False, "the collector returned an unreadable OTLP response"
     if rejected:
         why = str(partial.get("errorMessage") or partial.get("error_message") or "")[:200]
         return (
@@ -86,23 +88,19 @@ def judge_export(status: int, body: str) -> tuple[bool, str]:
 
 
 def send_script(url: str, payload: dict[str, Any]) -> str:
-    """curl in the probe pod: POST the record, print the status line last (the body before it)."""
+    """curl in the probe pod: POST the record, print the body followed by the status."""
     body = shlex.quote(json.dumps(payload))
     return (
-        f"curl -sS -m 10 -o /tmp/answer -w '\\nHTTP %{{http_code}}' -H 'Content-Type: application/json' "
-        f"--data {body} {shlex.quote(url)}; cat /tmp/answer 2>/dev/null"
+        f"status=$(curl -sS -m 10 -o /tmp/answer -w '%{{http_code}}' -H 'Content-Type: application/json' "
+        f"--data {body} {shlex.quote(url)}) || exit 1; "
+        "cat /tmp/answer; printf '\nHTTP %s\n' \"$status\""
     )
 
 
 def parse_send(output: str) -> tuple[int, str]:
-    """(status, body) from `send_script`'s output."""
-    status, body_lines = 0, []
-    for line in output.splitlines():
-        if line.startswith("HTTP ") and line[5:].strip().isdigit():
-            status = int(line[5:].strip())
-        else:
-            body_lines.append(line)
-    return status, "\n".join(body_lines)
+    """(status, body) from the final status line of the probe output."""
+    body, sep, status = output.rstrip("\r\n").rpartition("\nHTTP ")
+    return (int(status), body) if sep and len(status) == 3 and status.isascii() and status.isdigit() else (0, "")
 
 
 def logs_url(t: TelemetrySettings, product_release: str, ns: str) -> str | None:
