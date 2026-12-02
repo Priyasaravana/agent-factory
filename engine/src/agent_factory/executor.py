@@ -152,7 +152,8 @@ class FakeHelm:
     sidecar: str = "docker.io/istio/proxyv2:1.24.0=docker.io/istio/proxyv2@sha256:" + "f" * 64
     # what changed on the cluster behind Helm's back, per release (incident response, ADR-0049 §4):
     # `digest` (pods run another image), `replicas` (a Deployment scaled by hand), `crash` (a waiting reason;
-    # a restart clears it unless `crash_persists`). A Helm upgrade or rollback puts digest and replicas back.
+    # a restart clears it unless `crash_persists`; `crash_until_rollback`: a rollback to an older release with other
+    # values clears it, a code defect of the newer release). A Helm upgrade or rollback puts digest and replicas back.
     drift: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @staticmethod
@@ -194,8 +195,17 @@ class FakeHelm:
             old = next((r for r in self.releases.get(name, []) if r["revision"] == rev), None)
             if old is None:
                 return None
+            newest = max((r["revision"] for r in self.releases.get(name, [])), default=rev)
             self._add(name, old["values"], f"Rollback to {rev}")
             self._heal(name)  # Helm's three-way merge puts the release's own manifest back
+            d = self.drift.get(name)
+            if (
+                d
+                and d.get("crash_until_rollback")
+                and rev < newest
+                and old["values"] != self.releases[name][-2]["values"]
+            ):
+                d.pop("crash", None)  # the crash was the newer release's own code: an older release runs fine
             return 0, "Rollback was a success! Happy Helming!"
         for name, revs in self.releases.items():
             if not revs or not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", command):

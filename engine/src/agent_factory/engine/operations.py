@@ -46,6 +46,7 @@ from agent_factory.models import (
     OperationsView,
     Product,
     ProductTarget,
+    Release,
     ResponseMode,
     WorkItem,
 )
@@ -547,6 +548,10 @@ class Operations:
             mode = "auto"  # a person runs it: the drill gate is for the factory acting alone
         records = self.store.list_operations(product.id, "respond", 200)
         live = await self._live(product)
+        previous = self.previous_release(product)
+        compat = None
+        if previous is not None and "restart" in ep.tried and "rollback" not in ep.tried:
+            compat = await self._rollback_compat(product, previous)
         step = rules.next_step(
             product.release,
             live,
@@ -554,6 +559,8 @@ class Operations:
             rules.actions_since(records, now - timedelta(hours=1)),
             self.cfg.max_actions_per_hour,
             mode,
+            previous=previous,
+            rollback_compat=compat,
         )
         if step.action is None:
             if step.hold and step.reason != ep.held:
@@ -569,6 +576,47 @@ class Operations:
             return self.episode(product, item)
         await self._act(product, item, step, live, now, by)
         return self.episode(product, item)
+
+    def mirror_soon(self, product: Product, reason: str) -> None:
+        """Push the product's healthy-release record to the mirror (issue #236), in the background: a failure is
+        recorded, never in a change's way."""
+        if not self.m.cfg.continuity.mirror.repo:
+            return
+
+        async def run() -> None:
+            from agent_factory.engine import mirror
+
+            ok, text = await mirror.push(self.m, [self.store.get_product(product.id) or product], reason)
+            self._record(product, "mirror", ok, text, "factory", {"reason": reason})
+
+        self._spawn(run())
+
+    def previous_release(self, product: Product) -> Release | None:
+        """The healthy release delivered before the recorded one (ladder step 3)."""
+        if product.release is None:
+            return None
+        delivered = [
+            c.deployed
+            for c in self.store.list_changes(product.id)
+            if c.deployed is not None and c.status == ChangeStatus.awaiting_feedback
+        ]
+        return rules.previous_release(delivered, product.release)
+
+    async def _rollback_compat(self, product: Product, previous: Release) -> str:
+        """The schema check between the previous release's commit and the recorded one's (`schema_compat`):
+        additive means the older code still reads what the newer one wrote. An image's tag is its commit."""
+        from agent_factory import schema_compat
+        from agent_factory.engine.stations import _commit_diff
+
+        assert product.release is not None  # noqa: S101 - a previous release implies a recorded one
+        old, new = previous.image.rsplit(":", 1)[-1], product.release.image.rsplit(":", 1)[-1]
+        try:
+            changed, _problem = await _commit_diff(self.ctx(product, quiet=True), old, new)
+        except Exception:  # noqa: BLE001 - a check that can't run is unsure, never additive
+            return schema_compat.UNSURE
+        if changed is None:
+            return schema_compat.UNSURE
+        return schema_compat.compare(changed).status
 
     def _respond_record(  # noqa: PLR0913 - one record's fields
         self, product: Product, item: WorkItem, now: datetime, by: str, *, ok: bool, summary: str,
@@ -618,10 +666,29 @@ class Operations:
         ctx = self.ctx(product)
         ctx.grant = frozenset({f"rollback:{ctx.providers.environment}"})
         snapshot = await self._snapshot(self.ctx(product, quiet=True), product, item, live)
+        if not any(r.data.get("incident") == item.id for r in self.store.list_operations(product.id, "diagnose", 20)):
+            # beside the restore, never on its path: the next line doesn't wait for it
+            from agent_factory.engine import diagnose
+
+            self._spawn(diagnose.run(self, product, item, self.incidents_dir(product) / snapshot["file"]))
         deploy = ctx.providers.deploy
         try:
             if step.action == "reapply":
                 res = await deploy.rollback(ctx, product.release)  # type: ignore[attr-defined]
+            elif step.action == "rollback":
+                previous = self.previous_release(product)
+                res = (
+                    await deploy.rollback(ctx, previous)  # type: ignore[attr-defined]
+                    if previous is not None
+                    else StepResult(False, "there is no earlier healthy release to roll back to")
+                )
+                if res.ok and previous is not None:
+                    # the previous release is the healthy one now: a later re-apply restores it, never the failed one
+                    failed = product.release
+                    product.release = previous
+                    self.store.save_product(product)
+                    res.data["rolled_back_from"] = failed.model_dump(mode="json")
+                    self.mirror_soon(product, f"incident {item.id}: rolled back")
             else:
                 restart = getattr(deploy, "restart", None)
                 res = (
@@ -663,6 +730,41 @@ class Operations:
             self._release_change(product).id, EventKind.decision, f"incident {item.id}: {summary}", station=STATION,
             data={"incident": item.id, "restored": timings},
         )  # fmt: skip
+        if rules.proven_defect(ep):
+            self._spawn(self._raise_defect(product, item, ep, at))
+
+    async def _raise_defect(self, product: Product, item: WorkItem, ep: rules.Episode, at: datetime) -> None:
+        """The engine proved the failed release's code at fault (it failed after a restart and service came back on
+        the previous release): a bug change is raised, linked to the incident. With `upkeep_start: auto` the
+        factory starts it (validated off production like any change); with `ask` it waits for the owner on the
+        Next iteration card."""
+        rows = [r for r in self.store.list_operations(product.id, "respond", 50) if r.data.get("incident") == item.id]
+        failed = next((r.data.get("rolled_back_from") for r in rows if r.data.get("rolled_back_from")), None)
+        iteration = int((failed or {}).get("iteration") or self._release_change(product).iteration)
+        reason = (
+            f"Incident {item.id}: iteration {iteration} failed in production after a restart and service came back on "
+            f"the previous release ({product.release.image if product.release else '?'}). Reproduce the failure with "
+            "a test against the snapshot, then fix it."
+        )
+        existing = {i.id: i for i in self.store.list_work_items(product.id)}
+        defect = ledger.defect_item(product.id, item.id, iteration, at, reason)
+        if defect.id in existing:
+            return  # raised once per incident
+        self.store.save_work_items([defect])
+        self._record(product, "respond", True, f"code defect proven: bug item {defect.id} raised", "factory",
+                     {"incident": item.id, "defect": defect.id})  # fmt: skip
+        if self.cfg.upkeep_start != "auto":
+            return
+        from agent_factory.engine.pipeline import FactoryError
+        from agent_factory.models import ChangeKind, ChangeSource
+
+        try:
+            await self.m.preflight.gate(product.blueprint, "a proven code defect")
+            self.m.feedback(product.id, reason, kind=ChangeKind.bug, items=[defect.id],
+                            source=ChangeSource.schedule, requested_by="factory")  # fmt: skip
+        except FactoryError as exc:
+            self._record(product, "respond", False, f"the bug change was not started: {exc}", "factory",
+                         {"incident": item.id, "defect": defect.id})  # fmt: skip
 
     def _resolve(  # noqa: PLR0913 - the incident, and how it ended
         self, product: Product, item: WorkItem, ep: rules.Episode, now: datetime, *, why: str = "", close: bool = True

@@ -1835,7 +1835,18 @@ class HealthSample(BaseModel):
 
 
 OperationKind = Literal[
-    "backup", "restore", "upkeep", "alert", "recovered", "retire", "owner", "respond", "restored", "resolved"
+    "backup",
+    "restore",
+    "upkeep",
+    "alert",
+    "recovered",
+    "retire",
+    "owner",
+    "respond",
+    "restored",
+    "resolved",
+    "diagnose",
+    "mirror",
 ]
 
 

@@ -14,8 +14,12 @@ checks):
 1. the live state differs from the recorded release (`Product.release`: image, digest, replicas) →
    **re-apply** the recorded release (`helm rollback` to its revision, verified like a rollback);
 2. the state matches but the app crashes, isn't ready or doesn't answer → **restart** it once;
-3. anything further (rollback to an earlier release, a data restore, a dependency that is down) is not in
-   slice 0: the incident is **held** for its owner with what was tried.
+3. a restart didn't hold → **roll back to the previous healthy release** (the delivered release before the recorded
+   one), automatically only when the schema check says the newer release's change is additive (the older code
+   then still reads the data); `unsure` or not additive always asks the owner. Restored there, after a restart
+   that didn't hold, the release's code is **proven** at fault: a bug change is raised for it;
+4. anything further (a data restore, a dependency that is down) is the owner's: the incident is **held** with what
+   was tried.
 
 **Never undo a newer release.** The factory may have been restored from a backup older than the last deploy,
 so its record can be stale. A live Helm revision that is neither the recorded one nor the factory's own
@@ -48,8 +52,8 @@ from agent_factory import rollback
 from agent_factory.models import Release
 
 Mode = Literal["auto", "ask", "off"]
-Action = Literal["reapply", "restart"]
-LADDER: tuple[Action, ...] = ("reapply", "restart")
+Action = Literal["reapply", "restart", "rollback"]
+LADDER: tuple[Action, ...] = ("reapply", "restart", "rollback")
 STATES = ("open", "mitigating", "restored", "resolved", "reopened")
 
 # operation record kinds this module reads (the watch's `alert` and `recovered` are J4's)
@@ -58,7 +62,11 @@ ALERT, RESPOND, RESTORED, RESOLVED, RECOVERED = "alert", "respond", "restored", 
 ACTION_TEXT: dict[str, str] = {
     "reapply": "re-apply the recorded release",
     "restart": "restart the app",
+    "rollback": "roll back to the previous healthy release",
 }
+# classification of an incident whose service came back only on the previous release, after a restart didn't
+# hold: the code of the release is proven at fault (the plan's "the engine proves, the agent suggests")
+CODE_DEFECT = "code defect"
 
 
 # --------------------------------------------------------------- the mode --
@@ -255,6 +263,22 @@ class Step:
     ask: bool = False  # the step is proposed to the owner instead of run
 
 
+def previous_release(releases: Iterable[Release], current: Release) -> Release | None:
+    """The healthy release delivered before `current` in the same environment and Helm release, or None (pure).
+    `releases`: what each delivered change recorded (`Change.deployed` of changes that reached delivery)."""
+    older = [
+        r
+        for r in releases
+        if r.change_id != current.change_id
+        and r.environment == current.environment
+        and r.helm_release == current.helm_release
+        and r.at < current.at
+        and r.revision is not None
+        and r.digest
+    ]
+    return max(older, key=lambda r: r.at) if older else None
+
+
 def next_step(  # noqa: PLR0911, PLR0913 - one rung per branch; the inputs the plan names
     recorded: Release | None,
     live: Live,
@@ -262,8 +286,11 @@ def next_step(  # noqa: PLR0911, PLR0913 - one rung per branch; the inputs the p
     actions_last_hour: int,
     max_per_hour: int,
     mode: Mode,
+    previous: Release | None = None,
+    rollback_compat: str | None = None,
 ) -> Step:
-    """The ladder's next step for an open incident. Pure."""
+    """The ladder's next step for an open incident. Pure. `previous`: the healthy release before the recorded one;
+    `rollback_compat`: the schema check between them (`additive`, `not additive`, `unsure`; None: not read)."""
     if mode == "off":
         return Step(None, "incident response is off (operate.respond: off)")
     if recorded is None:
@@ -283,6 +310,21 @@ def next_step(  # noqa: PLR0911, PLR0913 - one rung per branch; the inputs the p
         why = "; ".join(differs) if differs else ("; ".join(unhealthy(live)) or "the app doesn't answer")
         prefix = "re-applying didn't restore it" if "reapply" in done else "the live state matches the recorded release"
         return Step("restart", f"{prefix}: {why}", ask=mode == "ask")
+    if previous is not None and "rollback" not in done:
+        why = (
+            f"a restart didn't restore it: the release itself fails (iteration {recorded.iteration}); "
+            f"iteration {previous.iteration} ({previous.image}) was healthy before it"
+        )
+        if rollback_compat == "additive":
+            return Step("rollback", why + "; its schema change is additive, so the older code still reads the data",
+                        ask=mode == "ask")  # fmt: skip
+        what = {"not additive": "isn't additive", "unsure": "can't be read"}.get(str(rollback_compat), "wasn't checked")
+        return Step(
+            "rollback",
+            why + f"; its schema change {what}, so rolling back is the owner's call (data written since may not "
+            "fit the older code)",
+            ask=True,
+        )
     tried_text = " and ".join(ACTION_TEXT[t] for t in LADDER if t in done)
     skipped = (
         ""
@@ -291,8 +333,9 @@ def next_step(  # noqa: PLR0911, PLR0913 - one rung per branch; the inputs the p
     )
     return Step(
         None,
-        f"{tried_text[0].upper()}{tried_text[1:]}: tried, and service isn't restored{skipped}; rolling back to an "
-        "earlier release, a data restore or a fix change is the owner's call",
+        f"{tried_text[0].upper()}{tried_text[1:]}: tried, and service isn't restored{skipped}; a data restore, a "
+        "dependency or a fix change is the owner's call"
+        + ("" if previous is not None else " (there is no earlier healthy release to roll back to)"),
         hold="ladder_used",
     )
 
@@ -427,8 +470,12 @@ def classify(ep: Episode) -> str:
     """What restored service says about the cause (slice 0: the engine proves, nothing is guessed). Pure.
 
     Re-applying the recorded release restored it: the live state had drifted (operational). A restart restored
-    it: the release itself was unchanged (operational, transient). Proving a code defect needs a restart that
-    didn't hold and a rollback that did, which the next slice adds."""
+    it: the release itself was unchanged (operational, transient). A rollback restored it after a restart didn't:
+    the release's code is proven at fault (`CODE_DEFECT`)."""
+    if ep.restored_by == "rollback" and "restart" in ep.tried:
+        return f"{CODE_DEFECT}: the release failed after a restart and service came back on the previous release"
+    if ep.restored_by == "rollback":
+        return "the previous release restored service; the release is suspected, not proven (no restart was tried)"
     if ep.restored_by == "reapply":
         return "operational: the live state had drifted from the recorded release; re-applying it restored service"
     if ep.restored_by == "restart":
@@ -481,3 +528,8 @@ def view(ep: Episode | None) -> Mapping[str, Any]:
         "classification": classify(ep) if ep.state in ("restored", "resolved") else "",
         **ep.timings(),
     }
+
+
+def proven_defect(ep: Episode) -> bool:
+    """The engine proved the release's code at fault: restored by a rollback after a restart didn't hold. Pure."""
+    return ep.restored_by == "rollback" and "restart" in ep.tried

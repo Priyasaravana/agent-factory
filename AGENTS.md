@@ -423,3 +423,13 @@
   the id beside the name (`created_by_uid`, `requested_by_uid`), and checks of "is this the same person" go through
   `identity.is_person`, never a bare name comparison. Tests in `licensed/tests/test_siem_delivery.py` and
   `engine/tests/test_identity.py`.
+- Incident response, the rest of slice 0 (`respond.py`, `engine/operations.py`, `engine/diagnose.py`): the ladder is
+  re-apply → restart → **rollback to the previous healthy release** (automatic only when `schema_compat` says the newer
+  change is additive; otherwise asked). A rollback that restores service after a failed restart **proves** a code defect
+  (`respond.proven_defect`) and raises a `defect` work item; the diagnosis agent only **suggests** (read-only, a copy of the
+  snapshot, beside the restore, its text through `untrusted.block`). Tests in `tests/test_recovery.py`.
+- Factory continuity (ADR-0057, `continuity.py`, `engine/mirror.py`): mirror records hold identities and digests only and
+  are signed with the evidence key over `continuity.signed_message` (a domain prefix, never the bare bytes). Pushes are
+  fast-forward only, token through `workspace.token_env`, never in a change's way. Anything that reads a mirror checks the
+  signature against a fingerprint given out of band (`continuity.read_mirror`, `scripts/rollback-from-mirror.py`, which
+  never imports the factory).

@@ -4447,7 +4447,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "backup" | "restore" | "upkeep" | "alert" | "recovered" | "retire" | "owner" | "respond" | "restored" | "resolved";
+            kind: "backup" | "restore" | "upkeep" | "alert" | "recovered" | "retire" | "owner" | "respond" | "restored" | "resolved" | "diagnose" | "mirror";
             /**
              * At
              * Format: date-time

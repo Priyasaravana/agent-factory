@@ -1058,3 +1058,31 @@ def counts(items: list[WorkItem]) -> dict[str, int]:
     for it in items:
         out[it.status] = out.get(it.status, 0) + 1
     return out
+
+
+DEFECT = "defect"  # a code defect the engine proved during an incident (respond.proven_defect)
+
+
+def defect_item(product_id: str, incident: str, failed_iteration: int, now: datetime, reason: str) -> WorkItem:
+    """The work item a proven code defect raises (incident response, stations-and-teams slice 0): a bug change
+    linked to the incident, against the release that failed. One per incident (pure)."""
+    fp = fingerprint("issue", "", f"{DEFECT}:{incident}")
+    it = WorkItem(
+        id=item_id(product_id, fp),
+        product_id=product_id,
+        kind="issue",
+        fingerprint=fp,
+        title=f"Code defect in iteration {failed_iteration}, proven by incident {incident}",
+        severity="high",
+        category=DEFECT,
+        detail=reason,
+        sources=[{"station": "operate", "via": "incident response", "rule": DEFECT}],
+        change_kind="bug",
+        first_iteration=failed_iteration,
+        last_iteration=failed_iteration,
+        seen_in=[failed_iteration],
+        created_at=now,
+        updated_at=now,
+    )
+    _log(it, now, "found", reason, iteration=failed_iteration)
+    return it
