@@ -226,6 +226,68 @@
         }
       }
     },
+    "/api/cost-estimate": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)",
+        "description": "What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)",
+        "operationId": "get_cost_estimate",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostEstimateView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change",
+        "description": "What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change",
+        "operationId": "estimate_costs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelRoutingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostEstimateView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-routing": {
       "get": {
         "tags": [
@@ -7851,6 +7913,125 @@
         ],
         "title": "CopyWorkflowInput"
       },
+      "CostEstimateView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "deliveries": {
+            "type": "integer",
+            "title": "Deliveries",
+            "default": 0
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd"
+          },
+          "recorded_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Usd"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete",
+            "default": true
+          },
+          "unpriced": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unpriced"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/CostRow"
+            },
+            "type": "array",
+            "title": "Stations"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/PriceView"
+            },
+            "type": "array",
+            "title": "Prices"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "text"
+        ],
+        "title": "CostEstimateView",
+        "description": "What a new product costs with these models (ADR-0056): the tokens this factory's recent new\nproducts used, station by station, priced on the models the routing gives each station."
+      },
+      "CostRow": {
+        "properties": {
+          "station": {
+            "type": "string",
+            "title": "Station"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "vendor": {
+            "type": "string",
+            "title": "Vendor",
+            "default": ""
+          },
+          "tokens": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Tokens"
+          },
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "station",
+          "model",
+          "role",
+          "tokens"
+        ],
+        "title": "CostRow"
+      },
       "CreateProductInput": {
         "properties": {
           "title": {
@@ -12221,6 +12402,83 @@
           "preset"
         ],
         "title": "PresetInput"
+      },
+      "PriceView": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "vendor": {
+            "type": "string",
+            "title": "Vendor",
+            "default": ""
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "cache_read": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read"
+          },
+          "cache_write": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of",
+            "default": ""
+          },
+          "priced": {
+            "type": "boolean",
+            "title": "Priced",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "PriceView"
       },
       "Product": {
         "properties": {

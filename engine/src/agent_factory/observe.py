@@ -53,8 +53,10 @@ class AgentCall:
         emit: Emit,
         skills: list[str] | None = None,
         preloaded: list[str] | None = None,
+        tier: str | None = None,
     ) -> None:
         self.station, self.role, self.model, self.emit = station, role, model, emit
+        self.tier = tier  # the spec's tier or model, so an estimate can re-price the call (ADR-0056)
         self.granted, self.preloaded = list(skills or []), list(preloaded or [])
         self.invoked: list[str] = []  # skills the agent actually opened, in order, once each
         d = sessions_dir(artifacts)
@@ -152,6 +154,8 @@ class AgentCall:
             "denied": len(self.denied),
             "gateway": res.gateway,  # provider, key alias, spend, revoked (ADR-0036); None = direct
             "usage": res.usage,  # per model: tokens and the CLI's own price, to reconcile the meters (L-5)
+            "tier": self.tier,
+            "pricing": res.pricing,  # the factory's price from its price book (ADR-0056)
             "transcript": self.name if self.path.exists() else None,
             "transcript_truncated": self.truncated,
         }

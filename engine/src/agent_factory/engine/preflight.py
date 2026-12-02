@@ -152,6 +152,7 @@ class Preflight:
         live = self.m.settings.factory_mode == "live"
         if live:
             await self.m.gateway.check()  # network call; _model then reads the cached state
+            self._keep_gateway_prices()
         checks: list[CheckView] = [self._model(live), self._sandbox(live)]
         if line.target == "repo":  # an existing repo is read, never built or deployed (ADR-0031)
             checks.append(self._workflow(pl))
@@ -181,6 +182,17 @@ class Preflight:
             duration_ms=int((time.perf_counter() - start) * 1000),
             checks=checks,
         )
+
+    def _keep_gateway_prices(self) -> None:
+        """The gateway's model prices (ADR-0056) into the state DB, where pricing reads them."""
+        import json
+
+        from agent_factory import pricing
+
+        info = getattr(self.m.gateway, "model_info", None)
+        if info:
+            stamp = datetime.now(UTC).date().isoformat()
+            self.m.store.set_meta(pricing.GATEWAY_META, json.dumps({"as_of": stamp, "body": info}))
 
     def _model(self, live: bool) -> CheckView:
         if not live:

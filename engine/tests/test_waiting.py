@@ -58,11 +58,11 @@ def test_a_throttle_backs_off_never_borrows_the_quota_reset_and_gives_up_bounded
 def test_the_meters_disagree_only_when_far_apart() -> None:
     # UX-15: the architect's call, $0.81 on the CLI's meter, $5.00 on the gateway's
     note = waiting.disagree(0.81, 5.00)
-    assert note == "the two cost meters disagree: agent CLI $0.81, gateway $5.00 (the gateway 6.2× the other)"
+    assert note == "the two cost meters disagree: factory $0.81, gateway $5.00 (the gateway 6.2× the other)"
     assert waiting.disagree(0.81, None) is None, "direct: one meter"
     assert waiting.disagree(1.00, 1.50) is None, "under 2×"
     assert waiting.disagree(0.01, 0.10) is None, "cents"
-    assert "agent CLI 3.0×" in (waiting.disagree(3.0, 1.0) or "")
+    assert "factory 3.0×" in (waiting.disagree(3.0, 1.0) or "")
 
 
 def test_usage_keeps_tokens_per_model_for_reconciling() -> None:
@@ -104,8 +104,8 @@ def test_a_budget_hold_leads_with_the_budget() -> None:
     lines = text.splitlines()
     assert lines[0].startswith("model budget per agent call reached: the architect call stopped at the gateway's cap")
     assert "model_gateway.call_budget_usd" in lines[0]
-    assert lines[1] == "this call: agent CLI $0.81, gateway $5.00"
-    assert lines[2] == "this change so far: agent CLI $2.10, gateway $7.40"
+    assert lines[1] == "this call: factory $0.81, gateway $5.00"
+    assert lines[2] == "this change so far: factory $2.10, gateway $7.40"
     assert "6.2×" in lines[3]
     assert "never raises a cap" in lines[-1]
 
@@ -140,7 +140,7 @@ async def test_a_call_over_its_budget_holds_naming_the_budget_and_both_meters(ma
     held = f.store.get_change(change.id)
     assert held.hold_class == "decision", "a person's call, not routed to repair"
     assert held.summary.startswith("held at design: model budget per agent call reached")
-    assert "agent CLI $0.81, gateway $5.00" in (held.last_failure or "")
+    assert "factory $0.81, gateway $5.00" in (held.last_failure or "")
     assert held.gateway_spend_usd == 5.0 and held.cost_usd >= 0.81
     started = [e.station for e in f.store.list_events(change.id) if e.kind == EventKind.station_started]
     assert started.count("design") == 1, "never retried"

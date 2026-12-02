@@ -37,6 +37,7 @@ from agent_factory import (
     model_routing,
     packs,
     pr_loop,
+    pricing,
     ready_for,
     repo_change,
     risk,
@@ -247,6 +248,10 @@ class StationContext:
         override on top. Read at every agent call, so flipping the switch applies to the next call."""
         override = model_routing.parse_override(self.store.get_meta(model_routing.META_KEY))
         return model_routing.effective(self.cfg.model_routing, override)
+
+    def prices(self) -> dict[str, pricing.Price]:
+        """The price book in force (ADR-0056): the config's rates, the gateway's, the shipped list."""
+        return pricing.book_from(self.cfg.model_prices, self.store.get_meta(pricing.GATEWAY_META))
 
     def handler(self) -> str | None:
         try:
@@ -537,8 +542,11 @@ class StationContext:
                 self._emit,
                 skills=spec.skills,
                 preloaded=preload,
+                tier=spec.model,
             )
             res = await self._watched(req, call.wrap(sink))
+            priced = pricing.price_call(res.usage, res.cost_usd, self.prices())
+            res.cost_usd, res.pricing = priced.usd, priced.as_data()
             self._charge(res)
             await call.finish(res)
             self.last_model = req.model

@@ -188,8 +188,9 @@ def factory_status(mode: str, model_auth: bool, preflight: str, sandbox: str) ->
 MIN_DELIVERIES = 3  # fewer than this and the median says nothing; the line says so instead
 
 
-def estimate(facts: Facts, mode: str) -> EstimateView:
-    """Estimate a new product from its factory's completed first changes in the window."""
+def delivered_new(facts: Facts) -> list[tuple[Change, float]]:
+    """The window's delivered first changes of new products (no evaluations), with their lead time
+    in seconds: the cohort every estimate is made from."""
     delivered = []
     for change in facts.changes:
         product = facts.products.get(change.product_id)
@@ -202,6 +203,12 @@ def estimate(facts: Facts, mode: str) -> EstimateView:
             and max(facts.since, change.created_at) <= at <= facts.now
         ):
             delivered.append((change, (at - change.created_at).total_seconds()))
+    return delivered
+
+
+def estimate(facts: Facts, mode: str) -> EstimateView:
+    """Estimate a new product from its factory's completed first changes in the window."""
+    delivered = delivered_new(facts)
     n = len(delivered)
     if n < MIN_DELIVERIES:
         text = f"Not enough new products delivered yet to estimate the time ({n} of {MIN_DELIVERIES})."

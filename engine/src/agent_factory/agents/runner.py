@@ -77,6 +77,9 @@ class AgentResult:
     limit_type: str | None = None  # the window a refusal applies to (`five_hour`, ...); None = not stated
     usage: dict[str, dict[str, float]] = field(default_factory=dict)  # per model: tokens and the CLI's price
     gateway: dict[str, Any] | None = None  # model gateway info for this call (ADR-0036); None = direct
+    # the factory's own price of the call (ADR-0056: `pricing.price_call`): usd, the CLI's figure,
+    # per model, unpriced models. Set by the station before the call is recorded; None = not priced
+    pricing: dict[str, Any] | None = None
 
 
 def plugins_for(factory_home: Path, req: AgentRequest) -> list[dict[str, str]]:
