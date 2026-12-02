@@ -4,6 +4,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
+- **Review update (2026-12-02):** Helm gives each service group access to its Secret mounts. The release rehearsal uses the verified published digests and the factory runtime user.
 - **Phase E, release readiness, on `feat/phase-e-release-readiness`** (2026-12-02; proposals flagged in the PR).
   Built: the Helm chart `deploy/helm/agent-factory` (factory with Docker as a native sidecar and `factory-init` as an
   init container, auth, web, Ingress, NetworkPolicy, digests required; `check-charts.py` `check_factory_chart`),

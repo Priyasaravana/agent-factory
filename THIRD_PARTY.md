@@ -9,6 +9,7 @@ under its own licence. Generated apps' own dependencies are listed in each app's
 - **claude-agent-sdk**: Anthropic's commercial terms (docs.anthropic.com/legal); the SDK is a dependency, not bundled code
 - **@anthropic-ai/claude-code**: Anthropic's commercial terms; installed in the sandbox image, used under the user's account
 - **BuilderIO skills** (imported at a pinned commit by `default_skills`, never copied into this repository): MIT, per the upstream repository.
+- **cross-spawn 7.1.0** (sandbox npm security patch): MIT, per the published npm package metadata.
 
 ## Container images (pinned by digest)
 

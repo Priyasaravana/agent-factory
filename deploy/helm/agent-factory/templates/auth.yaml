@@ -42,7 +42,7 @@ spec:
         - {name: tmp, emptyDir: {}}
         {{- if .Values.secrets.auth }}
         - name: secrets
-          secret: {secretName: {{ .Values.secrets.auth }}, defaultMode: 0400}
+          secret: {secretName: {{ .Values.secrets.auth }}, defaultMode: 0440}
         {{- end }}
 ---
 apiVersion: v1

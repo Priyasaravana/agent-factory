@@ -118,6 +118,7 @@ def main(argv: list[str]) -> int:
         *[f"- **{n}**: {why}" for n, why in REVIEWED.items()],
         "- **BuilderIO skills** (imported at a pinned commit by `default_skills`, never copied into this repository):"
         " MIT, per the upstream repository.",
+        "- **cross-spawn 7.1.0** (sandbox npm security patch): MIT, per the published npm package metadata.",
         "",
     ]
     if bad:

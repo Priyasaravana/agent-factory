@@ -161,7 +161,8 @@ def check_factory_chart() -> list[str]:
     (Recreate, one replica), keeps the data on uninstall, and lets only the gateway reach the engine and auth."""
     sets = [f"images.{n}=ghcr.io/acme/agent-factory-{n}:v0.1.0{_DIGEST}" for n in ("factory", "auth", "web")]
     args = ["template", "af", str(FACTORY_CHART), "--namespace", "factory"]
-    out = run([*args, *[a for s in sets for a in ("--set", s)]])
+    secrets = ["--set", "secrets.factory=factory-secrets", "--set", "secrets.auth=auth-secrets"]
+    out = run([*args, *[a for s in sets for a in ("--set", s)], *secrets])
     if out.returncode:
         return [f"factory chart: helm template failed: {out.stderr.strip()[-600:]}"]
     docs = [d for d in yaml.safe_load_all(out.stdout) if isinstance(d, dict)]
@@ -178,6 +179,19 @@ def check_factory_chart() -> list[str]:
     proof = by.get(("Secret", "agent-factory-gateway-proof"), {}).get("stringData", {})
     if len(str(proof.get("secret", ""))) != 64:
         problems.append("factory chart: the gateway proof is not 64 hex characters")
+    for name, uid in (("factory", 10001), ("auth", 10002)):
+        deployment = by.get(("Deployment", name))
+        if not deployment:
+            problems.append(f"factory chart: missing {name} Deployment")
+            continue
+        pod = deployment["spec"]["template"]["spec"]
+        nonroot_secrets = [v["secret"] for v in pod["volumes"] if "secret" in v]
+        if (
+            not nonroot_secrets
+            or pod.get("securityContext", {}).get("fsGroup") != uid
+            or any(s.get("defaultMode") != 0o440 for s in nonroot_secrets)
+        ):
+            problems.append(f"factory chart: {name}'s Secret volumes must be readable by its group only")
     if engine:
         app = next(c for c in engine["spec"]["template"]["spec"]["containers"] if c["name"] == "factory")
         sc = app.get("securityContext", {})

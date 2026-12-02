@@ -16,6 +16,7 @@ spec:
         checksum/config: {{ .Values.configLocal | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
       hostAliases:
         - ip: 127.0.0.1
           hostnames: [docker]       # dind's TLS server certificate is issued for "docker"
@@ -106,12 +107,12 @@ spec:
         - {name: data, persistentVolumeClaim: {claimName: agent-factory-data}}
         - {name: docker, persistentVolumeClaim: {claimName: agent-factory-docker}}
         - name: proof
-          secret: {secretName: agent-factory-gateway-proof, items: [{key: secret, path: secret}], defaultMode: 0400}
+          secret: {secretName: agent-factory-gateway-proof, items: [{key: secret, path: secret}], defaultMode: 0440}
         - name: config
           configMap: {name: agent-factory-config, items: [{key: config.local.yaml, path: config.local.yaml}]}
         {{- if .Values.secrets.factory }}
         - name: secrets
-          secret: {secretName: {{ .Values.secrets.factory }}, defaultMode: 0400}
+          secret: {secretName: {{ .Values.secrets.factory }}, defaultMode: 0440}
         {{- end }}
 ---
 apiVersion: v1

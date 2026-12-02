@@ -17,6 +17,7 @@ deploy target), never into the factory's own pod.
 ## Install
 ```bash
 kubectl create namespace agent-factory
+kubectl label namespace agent-factory pod-security.kubernetes.io/enforce=privileged
 # the factory's tokens as files (model, GitHub…), named as in .secrets/ for compose
 kubectl -n agent-factory create secret generic factory-secrets --from-file=.secrets/
 helm install af deploy/helm/agent-factory -n agent-factory \
@@ -26,7 +27,7 @@ helm install af deploy/helm/agent-factory -n agent-factory \
   --set secrets.factory=factory-secrets \
   --set ingress.enabled=true --set ingress.host=factory.example.com \
   --set-file configLocal=.agent-factory/config.local.yaml
-kubectl -n agent-factory logs deploy/auth | grep "first sign-in"   # the one-time admin password
+kubectl -n agent-factory exec deploy/auth -- cat /data/initial-admin-password  # one-time password
 ```
 A tag without a digest is refused at render. The chart makes the gateway proof once and keeps it across upgrades;
 the volumes are kept when you uninstall.
@@ -37,5 +38,7 @@ agent-factory …` or a volume snapshot) and read [upgrading.md](upgrading.md): 
 replica, replaced, never scaled).
 
 ## Limits in v0.1.0
+- The chart uses a Docker sidecar. Before running live workloads, verify that the cluster blocks traffic from its
+  build and sandbox containers to factory services. The Compose firewall is specific to the Compose network.
 - One install per namespace (the Services are named `factory`, `auth` and `web`).
 - The local kind cluster isn't available here: products deploy to a cluster target (`environments` in the config).

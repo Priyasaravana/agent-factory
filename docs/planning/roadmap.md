@@ -760,6 +760,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only, at 320 CSS px.
 
 **Phase E. Release v0.1.0 (rehearsal by 2026-12-20, public by 2026-12-31)**
+- **Review (2026-12-02):** The rehearsal runs the verified release images. Helm isolation still needs a live cluster check.
 - 2026-12-02: built on `feat/phase-e-release-readiness`: Helm chart and [install doc](../install-helm.md), licence
   audit (`THIRD_PARTY.md`, CI check), DCO, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, README to the vision, the
   [SaaS design](plans/saas-design.md), the rehearsal script. Left for Saravana: name and trademark, the lawyer's
