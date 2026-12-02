@@ -760,6 +760,10 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only, at 320 CSS px.
 
 **Phase E. Release v0.1.0 (rehearsal by 2026-12-20, public by 2026-12-31)**
+- 2026-12-02: built on `feat/phase-e-release-readiness`: Helm chart and [install doc](../install-helm.md), licence
+  audit (`THIRD_PARTY.md`, CI check), DCO, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, README to the vision, the
+  [SaaS design](plans/saas-design.md), the rehearsal script. Left for Saravana: name and trademark, the lawyer's
+  review, the rehearsal from the public images, the v0.1.0 tag.
 - Licence audit (the Claude Agent SDK and CLI terms, every bundled image, template and skill → `THIRD_PARTY.md`),
   name and trademark, DCO, SECURITY.md, CONTRIBUTING, CODE_OF_CONDUCT, install by compose and Helm, the README
   rewritten to [vision.md](vision.md).

@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/name: auth
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: auth, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: auth, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10002, fsGroup: 10002, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: auth
+          image: {{ include "af.pinned" (dict "name" "auth" "ref" .Values.images.auth) }}
+          ports: [{name: http, containerPort: 8001}]
+          env:
+            - {name: FACTORY_ADMIN_USER, value: {{ .Values.auth.adminUser | quote }}}
+            - {name: AUTH_SESSION_HOURS, value: {{ .Values.auth.sessionHours | quote }}}
+            - {name: AUTH_IDLE_MINUTES, value: {{ .Values.auth.idleMinutes | quote }}}
+            - {name: AUTH_COOKIE_SECURE, value: {{ ternary "true" "false" .Values.ingress.tls | quote }}}
+            - {name: AUTH_PUBLIC_URL, value: {{ .Values.auth.publicUrl | quote }}}
+            {{- range $k, $v := .Values.auth.env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+          securityContext: {{- include "af.secure" . | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /auth/health, port: http}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.secrets.auth }}
+            - {name: secrets, mountPath: /run/secrets, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: agent-factory-auth}}
+        - {name: tmp, emptyDir: {}}
+        {{- if .Values.secrets.auth }}
+        - name: secrets
+          secret: {secretName: {{ .Values.secrets.auth }}, defaultMode: 0400}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth
+  labels: {{- include "af.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: auth, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: 8001, targetPort: http}]
