@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import logging
 import os
 import re
 import tempfile
@@ -97,6 +98,8 @@ from agent_factory.models import (
     IntegrationView,
     LaneView,
     LearningProposal,
+    ModelRoutingInput,
+    ModelRoutingView,
     NextIterationView,
     OnboardRepoInput,
     OperationRecord,
@@ -199,6 +202,7 @@ class ActionSpec:
 
 
 REGISTRY: dict[str, ActionSpec] = {}
+log = logging.getLogger("agent_factory.actions")
 
 
 def action(
@@ -392,6 +396,79 @@ def _source_view(f: Factory, src: Any, admin: bool) -> RepoSourceView:
 def _sources_error(exc: Exception) -> FactoryError:
     msg = str(exc)
     return FactoryError(msg) if "not found" in msg else InvalidRequestError(msg)
+
+
+# ------------------------------------------------------------ model routing --
+def _routing_view(f: Factory) -> ModelRoutingView:
+    from agent_factory import model_routing as mr
+    from agent_factory.workflow import JUDGMENT_HANDLERS
+
+    r = mr.effective(f.cfg.model_routing, mr.parse_override(f.store.get_meta(mr.META_KEY)))
+    gw = f.cfg.model_gateway
+    data = r.as_data()
+    return ModelRoutingView(
+        **{k: data[k] for k in ("enabled", "failover", "max_failovers", "chains", "stations", "second_opinion")},
+        source=r.source,  # type: ignore[arg-type]
+        updated_by=r.updated_by,
+        updated_at=r.updated_at,
+        tiers={t: f.cfg.models.resolve(t) for t in mr.TIERS},
+        effective={t: mr.chain_for(r, f.cfg.models, "", t) for t in mr.TIERS},
+        pinned={s: mr.chain_for(r, f.cfg.models, s, "default") for s in r.stations},
+        gateway=gw.provider,
+        editable=current_identity().is_admin,
+        problems=mr.errors(r, f.cfg.models, gw.provider, gw.allowed_models, JUDGMENT_HANDLERS),
+    )
+
+
+@action(
+    "get_model_routing",
+    "Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second "
+    "opinions, as configured and as changed by an admin, with the chain each tier uses now",
+    "GET",
+    "/api/model-routing",
+)
+def get_model_routing(f: Factory) -> ModelRoutingView:
+    return _routing_view(f)
+
+
+@action(
+    "set_model_routing",
+    "Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second "
+    "opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). "
+    "Applies from the next agent call; `reset` goes back to the config",
+    "PUT",
+    "/api/model-routing",
+)
+def set_model_routing(f: Factory, body: ModelRoutingInput) -> ModelRoutingView:
+    from agent_factory import model_routing as mr
+    from agent_factory.workflow import JUDGMENT_HANDLERS
+
+    who = current_identity()
+    if body.reset:
+        f.store.set_meta(mr.META_KEY, "")
+        log.info("model routing reset to the config by %s", who.user)
+        return _routing_view(f)
+    current = mr.parse_override(f.store.get_meta(mr.META_KEY)) or {}
+    change = body.model_dump(exclude_none=True, exclude={"reset"})
+    if "second_opinion" in change:
+        change["second_opinion"] = {**(current.get("second_opinion") or {}), **change["second_opinion"]}
+    proposed = {
+        **current,
+        **change,
+        "updated_by": who.user,
+        "updated_by_uid": who.uid,
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    gw = f.cfg.model_gateway
+    try:
+        routing = mr.effective(f.cfg.model_routing, proposed)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequestError(f"model routing: {exc}") from exc
+    if problems := mr.errors(routing, f.cfg.models, gw.provider, gw.allowed_models, JUDGMENT_HANDLERS):
+        raise InvalidRequestError("model routing can't run: " + "; ".join(problems))
+    f.store.set_meta(mr.META_KEY, json.dumps(proposed))
+    log.info("model routing changed by %s: %s", who.user, sorted(change))
+    return _routing_view(f)
 
 
 @action(

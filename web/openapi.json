@@ -226,6 +226,68 @@
         }
       }
     },
+    "/api/model-routing": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now",
+        "description": "Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now",
+        "operationId": "get_model_routing",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutingView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config",
+        "description": "Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config",
+        "operationId": "set_model_routing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelRoutingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repo-sources": {
       "get": {
         "tags": [
@@ -10608,6 +10670,220 @@
         "title": "LearningProposal",
         "description": "A lesson the retro suggests for one agent after a change that needed help (ADR-0021).\nNothing changes until an admin accepts it into the workflow draft and publishes."
       },
+      "ModelRoutingInput": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "failover": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failover"
+          },
+          "max_failovers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Failovers"
+          },
+          "chains": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chains"
+          },
+          "stations": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stations"
+          },
+          "second_opinion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondOpinionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ModelRoutingInput",
+        "description": "An admin's change to model routing (ADR-0055). A field left out keeps its current value;\n`reset` drops every runtime change and goes back to the config's `model_routing`."
+      },
+      "ModelRoutingView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "failover": {
+            "type": "boolean",
+            "title": "Failover"
+          },
+          "max_failovers": {
+            "type": "integer",
+            "title": "Max Failovers"
+          },
+          "chains": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Chains"
+          },
+          "stations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Stations"
+          },
+          "second_opinion": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Second Opinion"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "config",
+              "admin"
+            ],
+            "title": "Source"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Tiers"
+          },
+          "effective": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Effective"
+          },
+          "pinned": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Pinned"
+          },
+          "gateway": {
+            "type": "string",
+            "title": "Gateway"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "failover",
+          "max_failovers",
+          "chains",
+          "stations",
+          "second_opinion",
+          "source",
+          "tiers",
+          "effective",
+          "pinned",
+          "gateway",
+          "editable"
+        ],
+        "title": "ModelRoutingView"
+      },
       "NextIterationView": {
         "properties": {
           "features": {
@@ -14016,6 +14292,66 @@
         },
         "type": "object",
         "title": "ScreenshotsView"
+      },
+      "SecondOpinionInput": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "stations": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stations"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "advisory"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "type": "object",
+        "title": "SecondOpinionInput"
       },
       "SkillDetail": {
         "properties": {

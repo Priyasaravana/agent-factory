@@ -2365,3 +2365,42 @@ class FromGitHubInput(BaseModel):
 
 
 Product.model_rebuild()
+
+
+# ----------------------------------------------------------- model routing --
+class SecondOpinionInput(BaseModel):
+    enabled: bool | None = None
+    stations: list[str] | None = None
+    models: list[str] | None = None
+    mode: Literal["strict", "advisory"] | None = None
+
+
+class ModelRoutingInput(BaseModel):
+    """An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+    `reset` drops every runtime change and goes back to the config's `model_routing`."""
+
+    enabled: bool | None = None
+    failover: bool | None = None
+    max_failovers: int | None = Field(default=None, ge=0, le=5)
+    chains: dict[str, list[str]] | None = None
+    stations: dict[str, str] | None = None
+    second_opinion: SecondOpinionInput | None = None
+    reset: bool = False
+
+
+class ModelRoutingView(BaseModel):
+    enabled: bool
+    failover: bool
+    max_failovers: int
+    chains: dict[str, list[str]]  # as set (tier -> models)
+    stations: dict[str, str]  # station pins (station id -> tier or model)
+    second_opinion: dict[str, Any]
+    source: Literal["config", "admin"]  # where these settings come from
+    updated_by: str | None = None
+    updated_at: str | None = None
+    tiers: dict[str, str]  # models.<tier>: what each tier is with routing off
+    effective: dict[str, list[str]]  # the chain each tier's calls use now (one model when off)
+    pinned: dict[str, list[str]]  # the chain each pinned station's calls use now
+    gateway: str  # direct | litellm: non-Claude models need litellm
+    editable: bool  # the caller is an admin
+    problems: list[str] = Field(default_factory=list)  # why the settings can't run (empty: they can)

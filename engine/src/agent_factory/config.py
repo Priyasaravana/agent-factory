@@ -551,6 +551,31 @@ class ModelGatewayConfig(BaseModel):
         return v
 
 
+class SecondOpinionConfig(BaseModel):
+    """Judging stations reviewed again by other models (ADR-0055); the engine merges the reports."""
+
+    enabled: bool = False
+    stations: list[str] = Field(default_factory=lambda: ["code-review"])  # station ids or handlers
+    models: list[str] = Field(default_factory=list)  # each reviews on its own, after the primary
+    mode: Literal["strict", "advisory"] = "strict"  # strict: any model's blocker blocks
+
+
+class ModelRoutingConfig(BaseModel):
+    """Several models per tier, so no one model is a single point of failure (ADR-0055).
+
+    Off by default: one model per tier (`models:`), as before. An admin can flip the switches and
+    change the chains at runtime (`PUT /api/model-routing`); this section is the starting point."""
+
+    enabled: bool = False  # the master switch
+    failover: bool = True  # a call that fails because of the model moves to the next in its chain
+    max_failovers: int = Field(default=2, ge=0, le=5)  # at most this many other models per agent call
+    # tier -> models in order of preference; a tier left out keeps `models.<tier>` alone
+    chains: dict[str, list[str]] = Field(default_factory=dict)
+    # station id -> tier or model: the station's primary, instead of its agent spec's tier
+    stations: dict[str, str] = Field(default_factory=dict)
+    second_opinion: SecondOpinionConfig = SecondOpinionConfig()
+
+
 class OrgColumn(BaseModel):
     """An org column between built-in phases (ADR-0039 §2): look-and-decide only."""
 
@@ -617,6 +642,8 @@ class FactoryConfig(BaseModel):
     checks: ChecksConfig = ChecksConfig()
     # where agents reach the model (ADR-0036): direct, or a gateway with a virtual key per call
     model_gateway: ModelGatewayConfig = ModelGatewayConfig()
+    # more than one model (ADR-0055): failover chains per tier, station pins, second opinions
+    model_routing: ModelRoutingConfig = ModelRoutingConfig()
     # org roles a station may name as its owner, besides the built-in ones (ADR-0037):
     # product-owner, tech-lead, security, qa. Id -> title, e.g. {release-manager: Release manager}
     roles: dict[str, str] = Field(default_factory=dict)
@@ -654,6 +681,20 @@ class FactoryConfig(BaseModel):
     def stack_packs(self) -> dict[str, PackBinding]:
         """The installed stack packs by id (empty until `packs.install` runs)."""
         return self._stack_packs
+
+    @model_validator(mode="after")
+    def _routing_runs(self) -> FactoryConfig:
+        from agent_factory import model_routing
+
+        problems = model_routing.errors(
+            model_routing.effective(self.model_routing, None),
+            self.models,
+            self.model_gateway.provider,
+            self.model_gateway.allowed_models,
+        )
+        if problems:
+            raise ValueError("model_routing: " + "; ".join(problems))
+        return self
 
     @model_validator(mode="after")
     def _fold_pack_alias(self) -> FactoryConfig:

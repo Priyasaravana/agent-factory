@@ -10,6 +10,14 @@ model_list:
       # api_key mode: the only copy of the provider key. Unset in subscription mode,
       # where each request carries the agent's own login instead.
       api_key: os.environ/ANTHROPIC_API_KEY
+  # Other providers for multi-model routing (ADR-0055: `model_routing` chains, pins and second
+  # opinions name these model_name values). Their keys live only here, like Anthropic's.
+  # - model_name: gpt-5
+  #   litellm_params: {model: openai/gpt-5, api_key: os.environ/OPENAI_API_KEY}
+  # - model_name: gemini-2.5-pro
+  #   litellm_params: {model: gemini/gemini-2.5-pro, api_key: os.environ/GEMINI_API_KEY}
+  # - model_name: local-coder           # any OpenAI-compatible server (Ollama, vLLM)
+  #   litellm_params: {model: openai/qwen2.5-coder, api_base: http://host.docker.internal:11434/v1}
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY     # the engine's admin key (mints/revokes virtual keys)

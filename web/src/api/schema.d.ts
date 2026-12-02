@@ -108,6 +108,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         * @description Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         */
+        get: operations["get_model_routing"];
+        /**
+         * Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config
+         * @description Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config
+         */
+        put: operations["set_model_routing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repo-sources": {
         parameters: {
             query?: never;
@@ -4340,6 +4364,81 @@ export interface components {
             decided_at?: string | null;
         };
         /**
+         * ModelRoutingInput
+         * @description An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+         *     `reset` drops every runtime change and goes back to the config's `model_routing`.
+         */
+        ModelRoutingInput: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Failover */
+            failover?: boolean | null;
+            /** Max Failovers */
+            max_failovers?: number | null;
+            /** Chains */
+            chains?: {
+                [key: string]: string[];
+            } | null;
+            /** Stations */
+            stations?: {
+                [key: string]: string;
+            } | null;
+            second_opinion?: components["schemas"]["SecondOpinionInput"] | null;
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+        };
+        /** ModelRoutingView */
+        ModelRoutingView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Failover */
+            failover: boolean;
+            /** Max Failovers */
+            max_failovers: number;
+            /** Chains */
+            chains: {
+                [key: string]: string[];
+            };
+            /** Stations */
+            stations: {
+                [key: string]: string;
+            };
+            /** Second Opinion */
+            second_opinion: {
+                [key: string]: unknown;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "config" | "admin";
+            /** Updated By */
+            updated_by?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Tiers */
+            tiers: {
+                [key: string]: string;
+            };
+            /** Effective */
+            effective: {
+                [key: string]: string[];
+            };
+            /** Pinned */
+            pinned: {
+                [key: string]: string[];
+            };
+            /** Gateway */
+            gateway: string;
+            /** Editable */
+            editable: boolean;
+            /** Problems */
+            problems?: string[];
+        };
+        /**
          * NextIterationView
          * @description What a person can pick for a delivered product's next iteration (roadmap J2, the "Next iteration"
          *     card): suggested features, deferred quality work, security fixes and serious UI defects (UX-04), open
@@ -5826,6 +5925,17 @@ export interface components {
             runs?: components["schemas"]["ScreenshotRun"][];
             review?: components["schemas"]["UiReviewView"] | null;
         };
+        /** SecondOpinionInput */
+        SecondOpinionInput: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Stations */
+            stations?: string[] | null;
+            /** Models */
+            models?: string[] | null;
+            /** Mode */
+            mode?: ("strict" | "advisory") | null;
+        };
         /** SkillDetail */
         SkillDetail: {
             skill: components["schemas"]["SkillInfo"];
@@ -7064,6 +7174,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_routing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRoutingView"];
+                };
+            };
+        };
+    };
+    set_model_routing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelRoutingInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRoutingView"];
                 };
             };
             /** @description Validation Error */

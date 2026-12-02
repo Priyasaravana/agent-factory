@@ -47,6 +47,12 @@ class FakeAgentRunner:
     # what each role suggests as next features after a delivery (roadmap J2), by role; the default:
     # two features from the architect, one improvement from the designer
     suggestions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # what a model's calls end with, in turn, before it works (ADR-0055: failover between models);
+    # e.g. {"opus": ["API Error: 529 overloaded_error"]}, or "rate_limited" for a usage-limit refusal
+    model_fail: dict[str, list[str]] = field(default_factory=dict)
+    # findings a spec review on a given model adds, call by call (a second opinion that disagrees,
+    # ADR-0055); e.g. {"gpt-5": [[{"severity": "blocker", "message": "...", "file": "app/main.py"}]]}
+    review_findings: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
     calls: list[AgentRequest] = field(default_factory=list)
     _risky_state: str = "pending"  # pending -> written -> removed
 
@@ -71,6 +77,13 @@ class FakeAgentRunner:
         await asyncio.sleep(0.05)
         if req.role in self.hang:
             await asyncio.sleep(self.hang.pop(req.role))
+        if self.model_fail.get(req.model):
+            text = self.model_fail[req.model].pop(0)
+            if text == "rate_limited":
+                return AgentResult(
+                    ok=False, rate_limited=True, limit_type="seven_day", error="rate limited (simulated)"
+                )
+            return AgentResult(ok=False, text=text, error=f"simulated model failure: {text}")
         if self.infra_fail.get(req.role):
             text = self.infra_fail[req.role].pop(0)
             return AgentResult(ok=False, text=text, error="agent returned no structured output (missing evidence)")
@@ -320,7 +333,8 @@ class FakeAgentRunner:
                     {"id": r["id"], "status": "implemented", "where": f"app/main.py, test tagged {r['id']}"}
                     for r in reqs
                 ],
-                "findings": [{"severity": "minor", "message": "consider pagination later", "file": "app/main.py"}],
+                "findings": [{"severity": "minor", "message": "consider pagination later", "file": "app/main.py"}]
+                + (self.review_findings[req.model].pop(0) if self.review_findings.get(req.model) else []),
             }
         if req.output_schema and "findings" in req.output_schema.get("properties", {}):
             return {"passed": True, "summary": f"{req.role} checks passed", "findings": []}
