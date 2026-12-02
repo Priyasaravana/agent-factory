@@ -4,6 +4,18 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-11-29)
+- **Review update (2026-12-02):** Helm gives each service group access to its Secret mounts. The release rehearsal uses the verified published digests and the factory runtime user.
+- **Phase E, release readiness, on `feat/phase-e-release-readiness`** (2026-12-02; proposals flagged in the PR).
+  Built: the Helm chart `deploy/helm/agent-factory` (factory with Docker as a native sidecar and `factory-init` as an
+  init container, auth, web, Ingress, NetworkPolicy, digests required; `check-charts.py` `check_factory_chart`),
+  nginx upstreams moved to `web/upstreams.conf` (the chart writes the cluster's names), the web image built, pushed
+  and signed by `release.yml`, [install-helm.md](../install-helm.md); the licence audit (`scripts/third-party.py`,
+  `THIRD_PARTY.md`, CI job `release-hygiene` with `--check` and the DCO check `scripts/dco-check.py`);
+  CONTRIBUTING, SECURITY, CODE_OF_CONDUCT; the README led by the vision; the SaaS design
+  ([plans/saas-design.md](plans/saas-design.md), design only); `scripts/release-rehearsal.sh`.
+  **Saravana:** run `helm lint`/`template` through CI's `charts` job (no Helm here), the name and trademark check, the
+  lawyer's review of the licences, the rehearsal from the public images (`scripts/release-rehearsal.sh TAG=…`), then
+  tag and sign v0.1.0.
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`

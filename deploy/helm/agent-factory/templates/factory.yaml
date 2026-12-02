@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/name: factory
+spec:
+  replicas: 1                     # a single instance (docs/recovery.md): never scale it
+  strategy: {type: Recreate}       # two engines must never share the data volume
+  selector:
+    matchLabels: {app.kubernetes.io/name: factory, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: factory, app.kubernetes.io/instance: {{ .Release.Name }}}
+      annotations:
+        checksum/config: {{ .Values.configLocal | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [docker]       # dind's TLS server certificate is issued for "docker"
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Docker-in-Docker as a native sidecar (Kubernetes 1.29+): builds, start checks and agent sandboxes run
+        # here, never with the node's Docker. Privileged by necessity, scoped to this container (ADR-0018).
+        - name: dind
+          image: {{ include "af.pinned" (dict "name" "dind" "ref" .Values.images.dind) }}
+          restartPolicy: Always
+          env:
+            - {name: DOCKER_TLS_CERTDIR, value: /certs}
+          securityContext: {privileged: true}
+          resources: {{- toYaml .Values.dind.resources | nindent 12 }}
+          startupProbe:
+            exec: {command: [sh, -c, "docker info >/dev/null && test -f /certs/client/key.pem"]}
+            periodSeconds: 3
+            failureThreshold: 60
+          volumeMounts:
+            - {name: certs, mountPath: /certs}
+            - {name: docker, mountPath: /var/lib/docker}
+            - {name: data, mountPath: /data}
+        # the one root step (ADR-0018, cluster/init.sh): dind's client certs and /data handed to uid 10001
+        - name: factory-init
+          image: {{ include "af.pinned" (dict "name" "factory" "ref" .Values.images.factory) }}
+          command: [sh, -c]
+          args:
+            - |
+              set -eu
+              install -d -o 10001 -g 10001 -m 0700 /factory-certs
+              for f in ca.pem cert.pem key.pem; do install -o 10001 -g 10001 -m 0600 "/certs/client/$f" "/factory-certs/$f"; done
+              chown -R 10001:10001 /data
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [CHOWN, FOWNER, DAC_OVERRIDE]}
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+            - {name: factory-certs, mountPath: /factory-certs}
+            - {name: data, mountPath: /data}
+      containers:
+        - name: factory
+          image: {{ include "af.pinned" (dict "name" "factory" "ref" .Values.images.factory) }}
+          ports: [{name: http, containerPort: 8000}]
+          env:
+            - {name: DOCKER_HOST, value: "tcp://docker:2376"}
+            - {name: DOCKER_TLS_VERIFY, value: "1"}
+            - {name: DOCKER_CERT_PATH, value: /factory-certs}
+            - {name: DIND_HOST, value: "127.0.0.1"}
+            - {name: AUTH_MODE, value: gateway}
+            - {name: GATEWAY_PROOF_FILE, value: /run/gateway-proof/secret}
+            - {name: AGENT_SANDBOX, value: container}
+            - {name: FACTORY_CONFIG_LOCAL, value: /etc/agent-factory/config.local.yaml}
+            - {name: AGENT_FACTORY_EVIDENCE_SIGNER, value: local}
+            {{- range $k, $v := .Values.factoryEnv }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.factory.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - {name: factory-certs, mountPath: /factory-certs, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: proof, mountPath: /run/gateway-proof, readOnly: true}
+            - {name: config, mountPath: /etc/agent-factory, readOnly: true}
+            {{- if .Values.secrets.factory }}
+            - {name: secrets, mountPath: /run/secrets, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: certs, emptyDir: {}}
+        - {name: factory-certs, emptyDir: {}}
+        - {name: data, persistentVolumeClaim: {claimName: agent-factory-data}}
+        - {name: docker, persistentVolumeClaim: {claimName: agent-factory-docker}}
+        - name: proof
+          secret: {secretName: agent-factory-gateway-proof, items: [{key: secret, path: secret}], defaultMode: 0440}
+        - name: config
+          configMap: {name: agent-factory-config, items: [{key: config.local.yaml, path: config.local.yaml}]}
+        {{- if .Values.secrets.factory }}
+        - name: secrets
+          secret: {secretName: {{ .Values.secrets.factory }}, defaultMode: 0440}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: factory
+  labels: {{- include "af.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: factory, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: 8000, targetPort: http}]

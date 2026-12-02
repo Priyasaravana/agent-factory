@@ -1,0 +1,59 @@
+# Agent Software Factory (docs/install-helm.md). Every image by digest: a tag alone is refused at render.
+edition: core               # core (Apache-2.0) or enterprise (needs a licence key in the secrets below)
+
+images:
+  factory: ""               # ghcr.io/<owner>/agent-factory[-enterprise]:<tag>@sha256:…
+  auth: ""                  # ghcr.io/<owner>/agent-factory-auth[-enterprise]:<tag>@sha256:…
+  web: ""                   # ghcr.io/<owner>/agent-factory-web:<tag>@sha256:…
+  dind: docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce
+
+# The factory's settings over the image's config.yaml (phase B), as a YAML document; empty: the shipped defaults.
+configLocal: ""
+
+# Existing Secrets, never values in this file (S-06):
+secrets:
+  # mounted read-only at /run/secrets in the engine: files named like .secrets/ in compose (model and GitHub tokens,
+  # the evidence signer's settings…), read by env://NAME through NAME_FILE=/run/secrets/<name>
+  factory: ""
+  # mounted at /run/secrets in auth: agent_factory_licence, auth_oidc_client_secret, saml_idp_metadata.xml
+  auth: ""
+# Plain environment for the engine (non-secret): e.g. FACTORY_MODE: live, ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic
+factoryEnv: {}
+
+auth:
+  adminUser: admin
+  sessionHours: 12
+  idleMinutes: 60
+  publicUrl: ""             # https://factory.example.com (single sign-on needs it)
+  env: {}                   # AUTH_OIDC_* / AUTH_SAML_* (docs/upgrading.md)
+
+web:
+  # the cluster's DNS for nginx (it resolves the engine and auth at request time)
+  resolver: kube-dns.kube-system.svc.cluster.local
+  clusterDomain: cluster.local
+
+ingress:
+  enabled: false
+  className: nginx
+  host: factory.example.com
+  tls: true                 # from the <release>-tls Secret (e.g. made by cert-manager)
+  annotations: {}
+
+persistence:
+  data: 50Gi                # state, product repos, worktrees, evidence
+  docker: 100Gi             # images and layers built in the sidecar
+  auth: 1Gi
+  storageClass: ""
+
+# The Docker-in-Docker sidecar needs privileged mode (ADR-0018 records it as an accepted risk, scoped to that
+# one container). Run the factory on nodes you dedicate to it.
+dind:
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "4", memory: 8Gi}
+factory:
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+nodeSelector: {}
+tolerations: []

@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: web
+          image: {{ include "af.pinned" (dict "name" "web" "ref" .Values.images.web) }}
+          ports: [{name: http, containerPort: 8080}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            tcpSocket: {port: http}
+          volumeMounts:
+            - {name: proof, mountPath: /etc/nginx/gateway-proof, readOnly: true}
+            - {name: upstreams, mountPath: /etc/nginx/upstreams.conf, subPath: upstreams.conf, readOnly: true}
+      volumes:
+        - name: proof
+          secret: {secretName: agent-factory-gateway-proof, items: [{key: proof.conf, path: proof.conf}]}
+        - name: upstreams
+          configMap: {name: agent-factory-config, items: [{key: upstreams.conf, path: upstreams.conf}]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels: {{- include "af.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: 80, targetPort: http}]
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agent-factory
+  labels: {{- include "af.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls }}
+  tls: [{hosts: [{{ .Values.ingress.host | quote }}], secretName: {{ .Release.Name }}-tls}]
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: web, port: {name: http}}}}
+{{- end }}
+---
+# Only the gateway reaches the engine and auth: nothing else in the cluster can call them (S-01 in depth).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-factory-ingress
+  labels: {{- include "af.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [factory, auth]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: web, app.kubernetes.io/instance: {{ .Release.Name }}}}

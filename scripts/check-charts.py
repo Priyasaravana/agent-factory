@@ -152,9 +152,65 @@ def check(chart: Path) -> list[str]:
     return problems
 
 
+FACTORY_CHART = ROOT / "deploy/helm/agent-factory"
+_DIGEST = "@sha256:" + "a" * 64
+
+
+def check_factory_chart() -> list[str]:
+    """The factory's own chart (phase E): renders with images by digest, refuses a tag alone, keeps one engine
+    (Recreate, one replica), keeps the data on uninstall, and lets only the gateway reach the engine and auth."""
+    sets = [f"images.{n}=ghcr.io/acme/agent-factory-{n}:v0.1.0{_DIGEST}" for n in ("factory", "auth", "web")]
+    args = ["template", "af", str(FACTORY_CHART), "--namespace", "factory"]
+    secrets = ["--set", "secrets.factory=factory-secrets", "--set", "secrets.auth=auth-secrets"]
+    out = run([*args, *[a for s in sets for a in ("--set", s)], *secrets])
+    if out.returncode:
+        return [f"factory chart: helm template failed: {out.stderr.strip()[-600:]}"]
+    docs = [d for d in yaml.safe_load_all(out.stdout) if isinstance(d, dict)]
+    problems: list[str] = []
+    by = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    engine = by.get(("Deployment", "factory"))
+    if not engine or engine["spec"].get("replicas") != 1 or engine["spec"]["strategy"]["type"] != "Recreate":
+        problems.append("factory chart: the engine must be one replica, replaced with Recreate")
+    pvcs = [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
+    if len(pvcs) != 3 or any(p["metadata"].get("annotations", {}).get("helm.sh/resource-policy") != "keep" for p in pvcs):
+        problems.append("factory chart: every volume is kept on uninstall")
+    if ("NetworkPolicy", "agent-factory-ingress") not in by:
+        problems.append("factory chart: no NetworkPolicy keeping the engine and auth behind the gateway")
+    proof = by.get(("Secret", "agent-factory-gateway-proof"), {}).get("stringData", {})
+    if len(str(proof.get("secret", ""))) != 64:
+        problems.append("factory chart: the gateway proof is not 64 hex characters")
+    for name, uid in (("factory", 10001), ("auth", 10002)):
+        deployment = by.get(("Deployment", name))
+        if not deployment:
+            problems.append(f"factory chart: missing {name} Deployment")
+            continue
+        pod = deployment["spec"]["template"]["spec"]
+        nonroot_secrets = [v["secret"] for v in pod["volumes"] if "secret" in v]
+        if (
+            not nonroot_secrets
+            or pod.get("securityContext", {}).get("fsGroup") != uid
+            or any(s.get("defaultMode") != 0o440 for s in nonroot_secrets)
+        ):
+            problems.append(f"factory chart: {name}'s Secret volumes must be readable by its group only")
+    if engine:
+        app = next(c for c in engine["spec"]["template"]["spec"]["containers"] if c["name"] == "factory")
+        sc = app.get("securityContext", {})
+        if sc.get("runAsUser") != 10001 or sc.get("capabilities", {}).get("drop") != ["ALL"]:
+            problems.append("factory chart: the engine runs as uid 10001 with no capabilities")
+    tag_only = run([*args, "--set", "images.factory=ghcr.io/acme/agent-factory:v0.1.0", *[a for s in sets[1:] for a in ("--set", s)]])
+    if tag_only.returncode == 0:
+        problems.append("factory chart: an image without a digest rendered")
+    lint = run(["lint", str(FACTORY_CHART), *[a for s in sets for a in ("--set", s)]])
+    if lint.returncode:
+        problems.append(f"factory chart: helm lint failed: {lint.stdout.strip()[-600:]}")
+    return problems
+
+
 def main() -> int:
     charts = [Path(a) for a in sys.argv[1:]] or CHARTS
     problems = [p for chart in charts for p in check(chart)]
+    if not sys.argv[1:]:
+        problems += check_factory_chart()
     for p in problems:
         print(f"FAIL {p}")
     print(f"{'FAILED' if problems else 'ok'}: {len(charts)} chart(s), {len(problems)} problem(s)")
