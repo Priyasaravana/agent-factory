@@ -270,9 +270,12 @@ class Operations:
                 page = Path(tmp) / "metrics.txt"
                 got = await deploy.read(ctx, op.metrics.path, page)  # type: ignore[attr-defined]
                 text = page.read_text(errors="replace") if got.ok and page.is_file() else ""
-            counts = operate.request_counts(text, op.metrics.counter, op.metrics.status_label) if text else None
+            counts, series = (
+                operate.request_series(text, op.metrics.counter, op.metrics.status_label) if text else (None, None)
+            )
             if counts is not None:
                 sample.requests, sample.errors = counts
+                sample.counter = series
         return sample
 
     def availability(self, product: Product, now: datetime | None = None) -> operate.Availability:

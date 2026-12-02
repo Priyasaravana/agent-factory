@@ -148,6 +148,9 @@ from agent_factory.models import (
     StationView,
     SwitchBackInput,
     SwitchStackInput,
+    TelemetryInput,
+    TelemetrySettings,
+    TelemetryView,
     TemplateInfo,
     ToolReportView,
     TraceRow,
@@ -3007,3 +3010,183 @@ def agent_tools_server(f: Factory) -> Any:
 
 
 from agent_factory import decision_actions as _decision_actions  # noqa: E402, F401 - registers its actions
+
+
+# ------------------------------------------------------------- telemetry (O4–O6) --
+def _telemetry_view(f: Factory, product: Product) -> TelemetryView:
+    from agent_factory.telemetry import backends, egress
+
+    t = product.telemetry or TelemetrySettings()
+    apis = {m.api for m in egress.MECHANISMS.values() if m.api}
+    p = egress.plan(t, apis, f.cfg.telemetry.supported_for_production)
+    if t.mode == "off":
+        status, enforced = "Telemetry is off: nothing leaves the product's namespace", "not_set_up"
+    elif not p.ok:
+        status, enforced = f"Not deployable as set: {p.refusal}", "not_set_up"
+    else:
+        where = "a debug exporter (nothing leaves)" if t.mode == "bundled" and not t.endpoint else (t.endpoint or "")
+        enforced = p.tier if p.tier != "none" else "enforced"
+        status = f"{'Bundled collector' if t.mode == 'bundled' else 'Your collector'} → {where}"
+        if p.tier == "unenforced":
+            status += " · telemetry egress not enforced"
+        elif p.tier == "preview":
+            status += " · egress enforcement in preview"
+        test = product.telemetry_test
+        if test is not None:
+            status += f" · last test: {test.stage.replace('_', ' ')}"
+    return TelemetryView(
+        settings=t,
+        mechanisms=[m for m in egress.MECHANISMS],
+        backends=list(backends.BACKENDS),
+        status=status,
+        enforced=enforced,  # type: ignore[arg-type]
+        last_test=product.telemetry_test,
+        last_real_data_at=product.telemetry_real_data_at,
+    )
+
+
+@action(
+    "get_telemetry",
+    "Where the product's logs, metrics and traces go (telemetry O6): its settings (references only), the "
+    "mechanisms and backends offered, the status line, the last Test connection and the last real data",
+    "GET",
+    "/api/products/{product_id}/telemetry",
+)
+def get_telemetry(f: Factory, product_id: str) -> TelemetryView:
+    return _telemetry_view(f, _live_product(f, product_id))
+
+
+@action(
+    "set_telemetry",
+    "Set where the product's telemetry goes (off, your collector, or a bundled one) and how its egress is "
+    "enforced; it takes effect at the next deploy, which proves the egress live",
+    "PUT",
+    "/api/products/{product_id}/telemetry",
+)
+def set_telemetry(f: Factory, product_id: str, body: TelemetryInput) -> TelemetryView:
+    from agent_factory.telemetry import egress
+
+    _may_steer(f, product_id)
+    product = _live_product(f, product_id)
+    by = current_identity().user
+    t = TelemetrySettings(**body.model_dump(), set_by=by, at=datetime.now(UTC))
+    # every check that doesn't depend on the cluster: which APIs it serves is read at deploy (fail closed there)
+    p = egress.plan(t, {m.api for m in egress.MECHANISMS.values() if m.api}, f.cfg.telemetry.supported_for_production)
+    if not p.ok:
+        raise InvalidRequestError(p.refusal)
+    product.telemetry = t
+    product.telemetry_test = None  # a new setting has not been tested
+    f.store.save_product(product)
+    if product.latest_change_id:
+        f.store.add_event(
+            product.latest_change_id,
+            EventKind.decision,
+            f"telemetry set to {t.mode} by {by}; it takes effect at the next deploy",
+            station="operate",
+            data={"telemetry": {"mode": t.mode, "mechanism": t.egress.enforcement, "tier": p.tier}},
+        )
+    return _telemetry_view(f, product)
+
+
+@action(
+    "test_telemetry",
+    "Test connection (telemetry O6): send a test record the way the app does and follow it hop by hop; "
+    "'Verified at destination' only when the backend's own query finds it for this factory and product",
+    "POST",
+    "/api/products/{product_id}/telemetry/test",
+)
+async def test_telemetry(f: Factory, product_id: str) -> TelemetryView:
+    from agent_factory.telemetry import backends, connection, factory_id
+
+    _may_steer(f, product_id)
+    product = _live_product(f, product_id)
+    ops = f.manager.operations
+    ctx = ops.ctx(product, quiet=True)
+    deploy = ctx.providers.deploy
+    image = f.cfg.telemetry.probe_image
+    t = product.telemetry
+
+    async def send(script: str) -> tuple[int, str]:
+        if not image or not hasattr(deploy, "kube"):
+            return 1, "no pinned probe image (telemetry.probe_image), or a deploy target without kubectl"
+        name = f"af-telemetry-test-{uuid.uuid4().hex[:8]}"
+        overrides = {
+            "spec": {
+                "automountServiceAccountToken": False,
+                "securityContext": {
+                    "runAsNonRoot": True,
+                    "runAsUser": 65534,
+                    "seccompProfile": {"type": "RuntimeDefault"},
+                },
+                "containers": [
+                    {
+                        "name": name,
+                        "image": image,
+                        "command": ["sh", "-c", script],
+                        "securityContext": {
+                            "allowPrivilegeEscalation": False,
+                            "capabilities": {"drop": ["ALL"]},
+                        },
+                    }
+                ],
+            }
+        }
+        args = (
+            f"run {name} --image={image} --restart=Never --rm -i --quiet --labels=agent-factory.io/probe=app "
+            f"--overrides={json.dumps(json.dumps(overrides))[1:-1]!r} --pod-running-timeout=90s"
+        )
+        res = await deploy.kube(ctx, args, "telemetry test connection", timeout=150)
+        return (0 if res.ok else 1), res.whole() if res.ok else res.output[-2000:]
+
+    adapter = None
+    if t is not None and t.backend and t.read_endpoint and t.read_credentials_ref:
+        cred = ctx.secret(t.read_credentials_ref, "telemetry read token", "telemetry-readback")
+        if cred:
+            adapter = backends.make(t.backend, t.read_endpoint, cred)
+    evidence = None
+    if product.release is not None:
+        path = f.manager.ws.data_dir / "artifacts" / product.release.change_id / "telemetry-egress.json"
+        if path.is_file():
+            try:
+                evidence = json.loads(path.read_text())
+            except ValueError:
+                evidence = None
+    fid = factory_id(f.store)
+    result = await connection.run(
+        t,
+        apis=set(),
+        production=f.cfg.telemetry.supported_for_production,
+        egress_evidence=evidence,
+        factory_id=fid,
+        product_id=product.id,
+        service=product.slug,
+        product_release=product.slug[:50],
+        ns=deploy.identity(ctx)["namespace"] if hasattr(deploy, "identity") else "",
+        send=send,
+        backend=adapter,
+        sleep=asyncio.sleep,
+    )
+    product.telemetry_test = result
+    if adapter is not None and adapter.isolation is not None:
+        product.telemetry_real_data_at = await adapter.last_real(fid, product.id) or product.telemetry_real_data_at
+    f.store.save_product(product)
+    return _telemetry_view(f, product)
+
+
+@action(
+    "list_old_counter_products",
+    "Telemetry O5: live products whose request readings still come from the legacy http_requests_total "
+    "series; retiring that counter waits until this list is empty",
+    "GET",
+    "/api/operations/old-counter",
+)
+def list_old_counter_products(f: Factory) -> list[str]:
+    from agent_factory import operate
+
+    out = []
+    for product in f.store.list_products():
+        if product.archived_at or product.retirement is not None:
+            continue
+        if operate.on_old_counter(f.store.list_health_samples(product.id)):
+            out.append(product.slug)
+    return sorted(out)

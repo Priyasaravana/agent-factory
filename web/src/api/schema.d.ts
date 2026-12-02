@@ -2132,6 +2132,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/products/{product_id}/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the product's logs, metrics and traces go (telemetry O6): its settings (references only), the mechanisms and backends offered, the status line, the last Test connection and the last real data
+         * @description Where the product's logs, metrics and traces go (telemetry O6): its settings (references only), the mechanisms and backends offered, the status line, the last Test connection and the last real data
+         */
+        get: operations["get_telemetry"];
+        /**
+         * Set where the product's telemetry goes (off, your collector, or a bundled one) and how its egress is enforced; it takes effect at the next deploy, which proves the egress live
+         * @description Set where the product's telemetry goes (off, your collector, or a bundled one) and how its egress is enforced; it takes effect at the next deploy, which proves the egress live
+         */
+        put: operations["set_telemetry"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{product_id}/telemetry/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test connection (telemetry O6): send a test record the way the app does and follow it hop by hop; 'Verified at destination' only when the backend's own query finds it for this factory and product
+         * @description Test connection (telemetry O6): send a test record the way the app does and follow it hop by hop; 'Verified at destination' only when the backend's own query finds it for this factory and product
+         */
+        post: operations["test_telemetry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/old-counter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Telemetry O5: live products whose request readings still come from the legacy http_requests_total series; retiring that counter waits until this list is empty
+         * @description Telemetry O5: live products whose request readings still come from the legacy http_requests_total series; retiring that counter waits until this list is empty
+         */
+        get: operations["list_old_counter_products"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hooks/github": {
         parameters: {
             query?: never;
@@ -5044,6 +5108,10 @@ export interface components {
             release?: components["schemas"]["Release"] | null;
             /** Deploy Strategy */
             deploy_strategy?: ("in-place" | "blue-green") | null;
+            telemetry?: components["schemas"]["TelemetrySettings"] | null;
+            telemetry_test?: components["schemas"]["TelemetryTestResult"] | null;
+            /** Telemetry Real Data At */
+            telemetry_real_data_at?: string | null;
         };
         /** ProductDetail */
         ProductDetail: {
@@ -5453,7 +5521,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "accept_risk" | "approve_schema" | "schema_in_place" | "colors_in_place" | "lane_without_promote";
+            kind: "accept_risk" | "approve_schema" | "schema_in_place" | "colors_in_place" | "lane_without_promote" | "foreign_egress";
             /** Text */
             text: string;
             /** Items */
@@ -6203,6 +6271,209 @@ export interface components {
         SwitchStackInput: {
             /** Blueprint */
             blueprint: string;
+        };
+        /**
+         * TelemetryEgress
+         * @description How the exporter's egress to the backend is enforced (plans/telemetry-standards.md §3). The engine
+         *     renders and applies it, never the chart; None: not chosen yet, and telemetry is refused.
+         */
+        TelemetryEgress: {
+            /** Enforcement */
+            enforcement?: ("fqdn-cilium" | "fqdn-gke" | "fqdn-openshift" | "fqdn-calico" | "fqdn-antrea" | "mesh-istio" | "egress-proxy" | "cidr" | "external" | "unenforced") | null;
+            /**
+             * Acknowledge Unenforced
+             * @default false
+             */
+            acknowledge_unenforced: boolean;
+            /** Cidrs */
+            cidrs?: string[];
+            /** Proxy */
+            proxy?: string | null;
+            /** Proxy Cidrs */
+            proxy_cidrs?: string[];
+            /**
+             * Firewall
+             * @default
+             */
+            firewall: string;
+        };
+        /**
+         * TelemetryHop
+         * @description One hop of Test connection (O6): what was proved, in order.
+         */
+        TelemetryHop: {
+            /**
+             * Hop
+             * @enum {string}
+             */
+            hop: "settings" | "egress" | "collector" | "backend";
+            /** Ok */
+            ok: boolean;
+            /** Text */
+            text: string;
+        };
+        /**
+         * TelemetryInput
+         * @description A product's telemetry setup, as the setup card sends it (O6).
+         */
+        TelemetryInput: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "off" | "existing" | "bundled";
+            /** Endpoint */
+            endpoint?: string | null;
+            /**
+             * Protocol
+             * @default http/protobuf
+             * @enum {string}
+             */
+            protocol: "grpc" | "http/protobuf";
+            /** Collector Namespace */
+            collector_namespace?: string | null;
+            /** Collector Labels */
+            collector_labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Metrics Delivery
+             * @default push
+             * @enum {string}
+             */
+            metrics_delivery: "push" | "org-scrape";
+            /**
+             * @default {
+             *       "acknowledge_unenforced": false,
+             *       "cidrs": [],
+             *       "proxy_cidrs": [],
+             *       "firewall": ""
+             *     }
+             */
+            egress: components["schemas"]["TelemetryEgress"];
+            /** Credentials Ref */
+            credentials_ref?: string | null;
+            /**
+             * Credentials Header
+             * @default Authorization
+             */
+            credentials_header: string;
+            /** Backend */
+            backend?: string | null;
+            /** Read Endpoint */
+            read_endpoint?: string | null;
+            /** Read Credentials Ref */
+            read_credentials_ref?: string | null;
+        };
+        /**
+         * TelemetrySettings
+         * @description Where a product's logs, metrics and traces go (O4). `existing`: the organisation's collector, the factory
+         *     deploys none; `bundled`: one factory-owned collector in the product's namespace; `off`: nothing leaves.
+         *     Credentials are references (`credentials_ref`, resolved just in time into a Secret), never values.
+         */
+        TelemetrySettings: {
+            /**
+             * Mode
+             * @default off
+             * @enum {string}
+             */
+            mode: "off" | "existing" | "bundled";
+            /** Endpoint */
+            endpoint?: string | null;
+            /**
+             * Protocol
+             * @default http/protobuf
+             * @enum {string}
+             */
+            protocol: "grpc" | "http/protobuf";
+            /** Collector Namespace */
+            collector_namespace?: string | null;
+            /** Collector Labels */
+            collector_labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Metrics Delivery
+             * @default push
+             * @enum {string}
+             */
+            metrics_delivery: "push" | "org-scrape";
+            /**
+             * @default {
+             *       "acknowledge_unenforced": false,
+             *       "cidrs": [],
+             *       "proxy_cidrs": [],
+             *       "firewall": ""
+             *     }
+             */
+            egress: components["schemas"]["TelemetryEgress"];
+            /** Credentials Ref */
+            credentials_ref?: string | null;
+            /**
+             * Credentials Header
+             * @default Authorization
+             */
+            credentials_header: string;
+            /** Backend */
+            backend?: string | null;
+            /** Read Endpoint */
+            read_endpoint?: string | null;
+            /** Read Credentials Ref */
+            read_credentials_ref?: string | null;
+            /**
+             * Set By
+             * @default
+             */
+            set_by: string;
+            /** At */
+            at?: string | null;
+        };
+        /**
+         * TelemetryTestResult
+         * @description Test connection (O6): hop by hop; `verified` only when the backend's own query saw the test record.
+         */
+        TelemetryTestResult: {
+            /** Verified */
+            verified: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "not_set_up" | "refused" | "collector_accepted" | "verified_at_destination" | "not_verifiable";
+            /** Hops */
+            hops?: components["schemas"]["TelemetryHop"][];
+            /**
+             * Test Id
+             * @default
+             */
+            test_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
+         * TelemetryView
+         * @description What the setup card shows for a product (O6): its settings (references only, never values), the
+         *     mechanisms this cluster offers, the last Test connection apart from the last real data, and the status line.
+         */
+        TelemetryView: {
+            settings: components["schemas"]["TelemetrySettings"];
+            /** Mechanisms */
+            mechanisms: string[];
+            /** Backends */
+            backends: string[];
+            /** Status */
+            status: string;
+            /**
+             * Enforced
+             * @enum {string}
+             */
+            enforced: "enforced" | "preview" | "unenforced" | "not_set_up";
+            last_test?: components["schemas"]["TelemetryTestResult"] | null;
+            /** Last Real Data At */
+            last_real_data_at?: string | null;
         };
         /** TemplateInfo */
         TemplateInfo: {
@@ -10548,6 +10819,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelemetryInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_telemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_old_counter_products: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

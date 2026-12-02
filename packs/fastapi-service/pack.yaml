@@ -3,7 +3,7 @@
 # where and how this install runs it (environment, ports, scan commands, minimum level).
 # Only an admin installs a pack, after reviewing it: list its folder under `packs:` in the config.
 id: fastapi-service
-version: 1.3.0
+version: 1.4.0
 title: FastAPI service
 stack:
   builds: service
@@ -28,7 +28,8 @@ stack:
   # checked for newer releases. Data commands run inside the release's Postgres pod, never in the engine
   operate:
     availability: {success: 0.99, window_minutes: 30, min_samples: 5, max_error_rate: 0.05}
-    metrics: {path: /metrics, counter: http_requests_total, status_label: status}
+    # from 1.4.0 the stable OpenTelemetry histogram's _count (http_requests_total stays one more version)
+    metrics: {path: /metrics, counter: http_server_request_duration_seconds_count, status_label: http_response_status_code}
     data:
       workload: "statefulset/{release}-postgres"
       database: app

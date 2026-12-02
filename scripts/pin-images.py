@@ -48,6 +48,13 @@ TOOLS = {
     "HELM": "https://get.helm.sh/helm-{v}-linux-{arch}.tar.gz.sha256sum",
 }
 TOOL_FILE = "images/factory/Dockerfile"
+# Images the engine runs on a product's cluster (telemetry O4), kept in the factory config by digest:
+# config key -> the tag to resolve. Change a tag here, then --resolve --write pins it into CONFIG.
+CONFIG = ".agent-factory/config.yaml"
+CLUSTER_IMAGES = {
+    "collector_image": "otel/opentelemetry-collector-contrib:0.120.0",
+    "probe_image": "curlimages/curl:8.12.1",
+}
 
 _FROM = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?(?P<ref>\S+)(?:\s+AS\s+(?P<stage>\S+))?", re.I | re.M)
 _COPY_FROM = re.compile(r"^COPY\s+(?:--\S+\s+)*?--from=(?P<ref>\S+)", re.I | re.M)
@@ -108,9 +115,24 @@ def tool_pins(root: Path = ROOT) -> dict[str, dict[str, str | None]]:
     return out
 
 
+def config_images(root: Path = ROOT) -> dict[str, str | None]:
+    """The cluster images as the factory config sets them (None: not pinned yet, so refused at use)."""
+    text = (root / CONFIG).read_text() if (root / CONFIG).is_file() else ""
+    out: dict[str, str | None] = {}
+    for key in CLUSTER_IMAGES:
+        m = re.search(rf"^\s+{key}:\s*(\S+)\s*$", text, re.M)
+        out[key] = None if m is None or m.group(1) in ("null", "~", '""') else m.group(1)
+    return out
+
+
 def check(root: Path = ROOT) -> list[str]:
     """Pure (reads files only): every problem, empty when everything is pinned."""
     problems = [f"{r.file}: {r.ref} is not pinned by digest (@sha256:…)" for r in refs(root) if not r.pinned]
+    problems += [
+        f"{CONFIG}: telemetry.{k} {v} is not pinned by digest (@sha256:…)"
+        for k, v in config_images(root).items()
+        if v is not None and not _DIGEST.search(v)
+    ]
     for tool, pins in tool_pins(root).items():
         if not pins["version"]:
             problems.append(f"{TOOL_FILE}: no ARG {tool}_VERSION")
@@ -203,6 +225,16 @@ def resolve(write: bool, root: Path = ROOT) -> int:
         want = f"{r.tag}@{d}"
         state = "ok   " if r.ref == want else ("stale" if r.pinned else "UNPINNED")
         print(f"{state} {r.file}: {want}")
+    current = config_images(root)
+    for key, tag in CLUSTER_IMAGES.items():
+        try:
+            found[tag] = digest_of(tag)
+        except RuntimeError as exc:
+            print(f"FAIL  {exc}")
+            failed = 1
+            continue
+        want = f"{tag}@{found[tag]}"
+        print(f"{'ok   ' if current.get(key) == want else 'UNPINNED'} {CONFIG}: telemetry.{key}: {want}")
     sums: dict[str, str] = {}
     for tool, pins in tool_pins(root).items():
         for arch in ARCHES:
@@ -225,6 +257,13 @@ def resolve(write: bool, root: Path = ROOT) -> int:
 
 
 def _write(root: Path, digests: dict[str, str], sums: dict[str, str]) -> None:
+    cfg = root / CONFIG
+    if cfg.is_file():
+        text = cfg.read_text()
+        for key, tag in CLUSTER_IMAGES.items():
+            if tag in digests:
+                text = re.sub(rf"^(\s+{key}:)\s*\S+\s*$", rf"\g<1> {tag}@{digests[tag]}", text, flags=re.M)
+        cfg.write_text(text)
     for name in [*DOCKERFILES, COMPOSE]:
         p = root / name
         text = p.read_text()

@@ -108,6 +108,40 @@ def test_metrics_count_requests_per_route() -> None:
         body = client.get("/metrics").text
     assert 'http_requests_total{method="GET",route="/healthz",status="200"}' in body
     assert 'telemetry_redaction_failures_total{signal="logs"}' in body
+    assert (
+        'http_server_request_duration_seconds_count{error_type="",http_request_method="GET",'
+        'http_response_status_code="200",http_route="/healthz",url_scheme="http"}'
+    ) in body
+
+
+def test_request_duration_keeps_cardinality_bounded() -> None:
+    """1,000 raw paths and an unknown method add no series beyond the route templates."""
+    count = "http_server_request_duration_seconds_count{"
+    with TestClient(app) as client:
+        before = client.get("/metrics").text.count(count)
+        for i in range(1000):
+            client.get(f"/items/{i}")
+        client.request("FOO", "/healthz")
+        body = client.get("/metrics").text
+    series = [
+        line
+        for line in body.splitlines()
+        if line.startswith("http_server_request_duration_seconds_count{")
+    ]
+    assert len(series) <= before + 3, series
+    assert not any("/items/1" in line for line in series), "never the raw path"
+    assert any('http_request_method="_OTHER"' in line for line in series)
+    for line in series:
+        labels = {
+            pair.split("=")[0] for pair in line[line.index("{") + 1 : line.index("}")].split(",")
+        }
+        assert labels == {
+            "error_type",
+            "http_request_method",
+            "http_response_status_code",
+            "http_route",
+            "url_scheme",
+        }
 
 
 def test_request_id_is_echoed_or_generated() -> None:
