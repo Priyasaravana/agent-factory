@@ -276,6 +276,24 @@
   (`SandboxSpec.withhold_env`); a refused key holds the call, never falls back to direct
   access. A new gateway is one class in `gateway.PROVIDERS`, tested with a fake HTTP
   function in `tests/test_gateway.py`.
+- More than one model (ADR-0055, `model_routing.py`, pure): off by default (`model_routing.enabled`), then one model
+  per tier exactly as before. On: `chain_for` gives a call its models (a station pin, else the spec's tier; the tier's
+  chain, its own model first); `StationContext.agent` moves to the next at once only when `fails_over` (ADR-0043 rules
+  that lie with the model, or a usage-limit refusal: never a work failure, the gateway, the network or a budget), each
+  a `model_failover` decision event and its own gateway session. Second opinions (`second_opinions`, code-review only):
+  the engine merges the reports (`merge_reviews`) and `review.judge` decides; a second opinion that can't be had is
+  recorded and left out. `errors` refuses what can't run (a non-Claude model without the litellm gateway, a model
+  outside `allowed_models`, judges on the fast tier) at config load and on `PUT /api/model-routing` (admin; the
+  override is `meta.model_routing`, read at every call). A new judging station that takes second opinions needs its
+  own merge rule first. Tests in `tests/test_model_routing.py` (`FakeAgentRunner.model_fail`, `review_findings`).
+- Cost by model and vendor (ADR-0056, `pricing.py`, pure): every agent call is priced by `price_call` from the price
+  book (`model_prices:` over the gateway's LiteLLM prices, kept in `meta.model_prices_gateway` at the gateway check,
+  over the shipped Anthropic list `SHIPPED`, dated `SHIPPED_AS_OF`); `cost_usd` is the factory's meter, the CLI's
+  figure stays in the call record (`pricing.cli_usd`). A model the book doesn't know is unpriced and flagged, never
+  priced as another. `pricing.estimate` re-prices delivered new products' tokens per station on the models
+  `chain_for` gives now (`GET/POST /api/cost-estimate`). Never ship another vendor's prices: the gateway knows them.
+  Updating the shipped list updates `SHIPPED_AS_OF` and `test_the_shipped_book_is_anthropics_list_prices` together.
+  Tests in `tests/test_pricing.py` (`FakeAgentRunner.usage`).
 - Station contract (ADR-0037): every station follows a type in `contract.STATION_TYPES` that fixes
   its column, `needs` and `gives` (versioned artifact types such as `spec@1`). Publishing checks
   container fit (column, data, floor) and owner role ids (`contract.fit_errors`, pure). When code

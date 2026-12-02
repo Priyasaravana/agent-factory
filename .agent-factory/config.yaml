@@ -202,6 +202,39 @@ model_gateway:
   # key_minutes: 180              # a virtual key's lifetime if it is never revoked
 
 # ---------------------------------------------------------------------------
+# More than one model (docs/adr/0055-multi-model-routing.md). Off: one model per tier,
+# as above. On: a model that is down, overloaded, refusing its key or out of quota hands
+# the call to the next in its tier's chain; stations can be pinned to a tier or model;
+# a second model can review each change too (the engine merges and judges). Admins can
+# flip all of this at runtime on the Integrations page (PUT /api/model-routing).
+# A model that isn't Claude (gpt-5, gemini-2.5-pro, a local model) needs
+# model_gateway.provider: litellm and an entry in images/model-gateway/config.yaml.
+# ---------------------------------------------------------------------------
+model_routing:
+  enabled: false                  # the master switch
+  failover: true                  # move to the next model when the failure lies with the model
+  max_failovers: 2                # at most this many other models per agent call
+  chains: {}                      # tier -> models in order, e.g.
+  #   judgment: [opus, sonnet]      # judges never fall back to the fast tier
+  #   default: [sonnet, opus]
+  stations: {}                    # station id -> tier or model, e.g. {implement: judgment}
+  second_opinion:
+    enabled: false
+    stations: [code-review]       # only the code review can merge reports today
+    models: []                    # e.g. [sonnet] or [gpt-5] behind the gateway
+    mode: strict                  # strict: any model's blocker blocks; advisory: kept as minor
+
+# What each model costs (docs/adr/0056-cost-by-model-and-vendor.md), USD per million tokens.
+# Every agent call is priced by the model that ran it: these rates first, then the model
+# gateway's (LiteLLM knows most vendors' prices for the models in its model_list), then
+# Anthropic's list prices shipped with the factory. Set a rate here for a negotiated
+# discount, a vendor the gateway doesn't price, or a local model (0). A model with no
+# price is flagged, never priced as another model.
+model_prices: {}
+#   gemini-2.5-pro: {input: 1.25, output: 10, cache_read: 0.31, vendor: google}
+#   local-coder: {input: 0, output: 0, vendor: self-hosted}
+
+# ---------------------------------------------------------------------------
 # Agent sandbox (docs/adr/0014-agent-sandbox.md). Every agent session and every
 # run of agent-written code (verify) gets a throw-away container inside dind:
 # only the run worktree is writable, no factory secrets, no Docker, no cluster,

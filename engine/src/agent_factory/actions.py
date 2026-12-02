@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import logging
 import os
 import re
 import tempfile
@@ -64,6 +65,8 @@ from agent_factory.models import (
     CloseInput,
     ConfigView,
     CopyWorkflowInput,
+    CostEstimateView,
+    CostRow,
     CreateProductInput,
     DecisionInput,
     DecommissionView,
@@ -97,6 +100,8 @@ from agent_factory.models import (
     IntegrationView,
     LaneView,
     LearningProposal,
+    ModelRoutingInput,
+    ModelRoutingView,
     NextIterationView,
     OnboardRepoInput,
     OperationRecord,
@@ -106,6 +111,7 @@ from agent_factory.models import (
     PreflightView,
     PresetAppliedView,
     PresetInput,
+    PriceView,
     Product,
     ProductDetail,
     ProductHistory,
@@ -199,6 +205,7 @@ class ActionSpec:
 
 
 REGISTRY: dict[str, ActionSpec] = {}
+log = logging.getLogger("agent_factory.actions")
 
 
 def action(
@@ -392,6 +399,175 @@ def _source_view(f: Factory, src: Any, admin: bool) -> RepoSourceView:
 def _sources_error(exc: Exception) -> FactoryError:
     msg = str(exc)
     return FactoryError(msg) if "not found" in msg else InvalidRequestError(msg)
+
+
+# ------------------------------------------------------------ model routing --
+def _routing_view(f: Factory) -> ModelRoutingView:
+    from agent_factory import model_routing as mr
+    from agent_factory.workflow import JUDGMENT_HANDLERS
+
+    r = mr.effective(f.cfg.model_routing, mr.parse_override(f.store.get_meta(mr.META_KEY)))
+    gw = f.cfg.model_gateway
+    data = r.as_data()
+    return ModelRoutingView(
+        **{k: data[k] for k in ("enabled", "failover", "max_failovers", "chains", "stations", "second_opinion")},
+        source=r.source,  # type: ignore[arg-type]
+        updated_by=r.updated_by,
+        updated_at=r.updated_at,
+        tiers={t: f.cfg.models.resolve(t) for t in mr.TIERS},
+        effective={t: mr.chain_for(r, f.cfg.models, "", t) for t in mr.TIERS},
+        pinned={s: mr.chain_for(r, f.cfg.models, s, "default") for s in r.stations},
+        gateway=gw.provider,
+        editable=current_identity().is_admin,
+        problems=mr.errors(r, f.cfg.models, gw.provider, gw.allowed_models, JUDGMENT_HANDLERS),
+    )
+
+
+def _proposed_routing(f: Factory, body: ModelRoutingInput) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The stored override with `body` on top (a field left out keeps its value), and the change."""
+    from agent_factory import model_routing as mr
+
+    current = mr.parse_override(f.store.get_meta(mr.META_KEY)) or {}
+    change = body.model_dump(exclude_none=True, exclude={"reset"})
+    if "second_opinion" in change:
+        change["second_opinion"] = {**(current.get("second_opinion") or {}), **change["second_opinion"]}
+    return {**current, **change}, change
+
+
+def _cost_estimate(f: Factory, override: dict[str, Any] | None) -> CostEstimateView:
+    """ADR-0056: the recent new products' tokens, re-priced on the models `override` would use."""
+    from agent_factory import model_routing as mr
+    from agent_factory import overview, pricing
+    from agent_factory.outcomes import gather_deliveries
+
+    routing = mr.effective(f.cfg.model_routing, override)
+    prices = pricing.book_from(f.cfg.model_prices, f.store.get_meta(pricing.GATEWAY_META))
+    in_play = [m for t in mr.TIERS for m in mr.chain_for(routing, f.cfg.models, "", t)]
+    in_play += [m for s in routing.stations for m in mr.chain_for(routing, f.cfg.models, s, "default")]
+    if routing.enabled and routing.second_opinion:
+        in_play += list(routing.second_opinion_models)
+    price_views = []
+    for m in dict.fromkeys(in_play):
+        p = pricing.lookup(prices, m)
+        price_views.append(PriceView(**p.as_data(m)) if p else PriceView(model=m, priced=False))
+
+    facts = gather_deliveries(f.store, 90)
+    delivered = [c for c, _ in overview.delivered_new(facts)]
+    calls = []
+    for change in delivered:
+        for e in f.store.list_events(change.id):
+            summary = (e.data or {}).get("agent_call")
+            if not isinstance(summary, dict) or not summary.get("usage"):
+                continue
+            tier = summary.get("tier") or pricing.tier_of(str(summary.get("model", "")), f.cfg.models)
+            calls.append(pricing.CallRecord(change.id, str(summary.get("station", "")), str(tier), summary["usage"]))
+    mode = f.settings.factory_mode
+    if not calls:
+        text = (
+            "No token usage recorded from delivered new products yet: the estimate appears after the first "
+            "delivery in live mode. The prices above are what each model would cost."
+        )
+        return CostEstimateView(mode=mode, deliveries=len(delivered), prices=price_views, text=text)
+    est = pricing.estimate(calls, routing, f.cfg.models, prices, len(delivered))
+    recorded = pricing.recorded_mean([c.cost_usd for c in delivered])
+    usd = est["usd"]
+    n = len(delivered)
+    text = f"About ${usd:,.2f} per new product with these models, from the tokens "
+    text += "of the last new product" if n == 1 else f"of the last {n} new products"
+    if recorded is not None:
+        text += f" ({'it' if n == 1 else 'they'} cost ${recorded:,.2f}{'' if n == 1 else ' each'} as recorded)"
+    text += ". Other vendors count tokens a little differently, so treat a cross-vendor figure as ±20%."
+    if est["unpriced"]:
+        text += f" Incomplete: no price for {', '.join(est['unpriced'])} (add it under model_prices)."
+    return CostEstimateView(
+        mode=mode,
+        deliveries=n,
+        prices=price_views,
+        usd=usd,
+        recorded_usd=recorded,
+        complete=est["complete"],
+        unpriced=est["unpriced"],
+        stations=[CostRow(**r) for r in est["stations"]],
+        text=text,
+    )
+
+
+@action(
+    "get_cost_estimate",
+    "What a new product costs with the models in force (ADR-0056): recent new products' tokens per "
+    "station, priced by model and vendor from the price book (config, gateway, shipped list prices)",
+    "GET",
+    "/api/cost-estimate",
+)
+async def get_cost_estimate(f: Factory) -> CostEstimateView:
+    from agent_factory import model_routing as mr
+
+    override = mr.parse_override(f.store.get_meta(mr.META_KEY))
+    return await asyncio.to_thread(_cost_estimate, f, override)
+
+
+@action(
+    "estimate_costs",
+    "What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing "
+    "is changed. The body is the same as a model routing change",
+    "POST",
+    "/api/cost-estimate",
+)
+async def estimate_costs(f: Factory, body: ModelRoutingInput) -> CostEstimateView:
+    from agent_factory import model_routing as mr
+
+    override = None if body.reset else _proposed_routing(f, body)[0]
+    try:
+        mr.effective(f.cfg.model_routing, override)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequestError(f"model routing: {exc}") from exc
+    return await asyncio.to_thread(_cost_estimate, f, override)
+
+
+@action(
+    "get_model_routing",
+    "Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second "
+    "opinions, as configured and as changed by an admin, with the chain each tier uses now",
+    "GET",
+    "/api/model-routing",
+)
+def get_model_routing(f: Factory) -> ModelRoutingView:
+    return _routing_view(f)
+
+
+@action(
+    "set_model_routing",
+    "Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second "
+    "opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). "
+    "Applies from the next agent call; `reset` goes back to the config",
+    "PUT",
+    "/api/model-routing",
+)
+def set_model_routing(f: Factory, body: ModelRoutingInput) -> ModelRoutingView:
+    from agent_factory import model_routing as mr
+    from agent_factory.workflow import JUDGMENT_HANDLERS
+
+    who = current_identity()
+    if body.reset:
+        f.store.set_meta(mr.META_KEY, "")
+        log.info("model routing reset to the config by %s", who.user)
+        return _routing_view(f)
+    proposed, change = _proposed_routing(f, body)
+    proposed |= {
+        "updated_by": who.user,
+        "updated_by_uid": who.uid,
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    gw = f.cfg.model_gateway
+    try:
+        routing = mr.effective(f.cfg.model_routing, proposed)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequestError(f"model routing: {exc}") from exc
+    if problems := mr.errors(routing, f.cfg.models, gw.provider, gw.allowed_models, JUDGMENT_HANDLERS):
+        raise InvalidRequestError("model routing can't run: " + "; ".join(problems))
+    f.store.set_meta(mr.META_KEY, json.dumps(proposed))
+    log.info("model routing changed by %s: %s", who.user, sorted(change))
+    return _routing_view(f)
 
 
 @action(

@@ -108,6 +108,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cost-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
+         * @description What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
+         */
+        get: operations["get_cost_estimate"];
+        put?: never;
+        /**
+         * What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change
+         * @description What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change
+         */
+        post: operations["estimate_costs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         * @description Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         */
+        get: operations["get_model_routing"];
+        /**
+         * Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config
+         * @description Change model routing at runtime (admin): turn it on or off, failover, chains, station pins, second opinions; refused when the result could not run (e.g. a non-Claude model without the gateway). Applies from the next agent call; `reset` goes back to the config
+         */
+        put: operations["set_model_routing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repo-sources": {
         parameters: {
             query?: never;
@@ -3136,6 +3184,57 @@ export interface components {
              */
             note: string;
         };
+        /**
+         * CostEstimateView
+         * @description What a new product costs with these models (ADR-0056): the tokens this factory's recent new
+         *     products used, station by station, priced on the models the routing gives each station.
+         */
+        CostEstimateView: {
+            /** Mode */
+            mode: string;
+            /**
+             * Deliveries
+             * @default 0
+             */
+            deliveries: number;
+            /** Usd */
+            usd?: number | null;
+            /** Recorded Usd */
+            recorded_usd?: number | null;
+            /**
+             * Complete
+             * @default true
+             */
+            complete: boolean;
+            /** Unpriced */
+            unpriced?: string[];
+            /** Stations */
+            stations?: components["schemas"]["CostRow"][];
+            /** Prices */
+            prices?: components["schemas"]["PriceView"][];
+            /** Text */
+            text: string;
+        };
+        /** CostRow */
+        CostRow: {
+            /** Station */
+            station: string;
+            /** Model */
+            model: string;
+            /** Role */
+            role: string;
+            /**
+             * Vendor
+             * @default
+             */
+            vendor: string;
+            /** Tokens */
+            tokens: {
+                [key: string]: number;
+            };
+            /** Usd */
+            usd?: number | null;
+        };
         /** CreateProductInput */
         CreateProductInput: {
             /** Title */
@@ -4340,6 +4439,81 @@ export interface components {
             decided_at?: string | null;
         };
         /**
+         * ModelRoutingInput
+         * @description An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+         *     `reset` drops every runtime change and goes back to the config's `model_routing`.
+         */
+        ModelRoutingInput: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Failover */
+            failover?: boolean | null;
+            /** Max Failovers */
+            max_failovers?: number | null;
+            /** Chains */
+            chains?: {
+                [key: string]: string[];
+            } | null;
+            /** Stations */
+            stations?: {
+                [key: string]: string;
+            } | null;
+            second_opinion?: components["schemas"]["SecondOpinionInput"] | null;
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+        };
+        /** ModelRoutingView */
+        ModelRoutingView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Failover */
+            failover: boolean;
+            /** Max Failovers */
+            max_failovers: number;
+            /** Chains */
+            chains: {
+                [key: string]: string[];
+            };
+            /** Stations */
+            stations: {
+                [key: string]: string;
+            };
+            /** Second Opinion */
+            second_opinion: {
+                [key: string]: unknown;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "config" | "admin";
+            /** Updated By */
+            updated_by?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Tiers */
+            tiers: {
+                [key: string]: string;
+            };
+            /** Effective */
+            effective: {
+                [key: string]: string[];
+            };
+            /** Pinned */
+            pinned: {
+                [key: string]: string[];
+            };
+            /** Gateway */
+            gateway: string;
+            /** Editable */
+            editable: boolean;
+            /** Problems */
+            problems?: string[];
+        };
+        /**
          * NextIterationView
          * @description What a person can pick for a delivered product's next iteration (roadmap J2, the "Next iteration"
          *     card): suggested features, deferred quality work, security fixes and serious UI defects (UX-04), open
@@ -4978,6 +5152,39 @@ export interface components {
         PresetInput: {
             /** Preset */
             preset: string;
+        };
+        /** PriceView */
+        PriceView: {
+            /** Model */
+            model: string;
+            /**
+             * Vendor
+             * @default
+             */
+            vendor: string;
+            /** Input */
+            input?: number | null;
+            /** Output */
+            output?: number | null;
+            /** Cache Read */
+            cache_read?: number | null;
+            /** Cache Write */
+            cache_write?: number | null;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * As Of
+             * @default
+             */
+            as_of: string;
+            /**
+             * Priced
+             * @default true
+             */
+            priced: boolean;
         };
         /** Product */
         Product: {
@@ -5825,6 +6032,17 @@ export interface components {
             /** Runs */
             runs?: components["schemas"]["ScreenshotRun"][];
             review?: components["schemas"]["UiReviewView"] | null;
+        };
+        /** SecondOpinionInput */
+        SecondOpinionInput: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Stations */
+            stations?: string[] | null;
+            /** Models */
+            models?: string[] | null;
+            /** Mode */
+            mode?: ("strict" | "advisory") | null;
         };
         /** SkillDetail */
         SkillDetail: {
@@ -7064,6 +7282,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cost_estimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostEstimateView"];
+                };
+            };
+        };
+    };
+    estimate_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelRoutingInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostEstimateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_routing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRoutingView"];
+                };
+            };
+        };
+    };
+    set_model_routing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelRoutingInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRoutingView"];
                 };
             };
             /** @description Validation Error */

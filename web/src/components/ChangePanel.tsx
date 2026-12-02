@@ -160,8 +160,8 @@ export default function ChangePanel({
               className="inline-flex items-center gap-1"
               title={
                 r.gateway_spend_usd
-                  ? "Model spend on two meters: the agent CLI's own price, and the model gateway's (its per-call cap counts on the gateway's)"
-                  : "Model spend, as the agent CLI prices it"
+                  ? "Model spend on two meters: the factory's price (by model and vendor), and the model gateway's (its per-call cap counts on the gateway's)"
+                  : "Model spend, priced by the factory by model and vendor"
               }
             >
               <CircleDollarSign className="size-3.5" />${r.cost_usd.toFixed(2)}

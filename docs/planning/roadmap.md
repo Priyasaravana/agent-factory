@@ -875,6 +875,15 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 46. J2 slices 4 and 5: the "Next iteration" card, and one flow to start an iteration (`4c19e26`, `61096f5`).
 
 ## 🔄 In review
+- `feat/multi-model-routing` (2026-12-02, asked for by Saravana 2026-12-02; outside phases A–E, its place before
+  v0.1.0 is his call): [ADR-0055](../adr/0055-multi-model-routing.md) (proposed), more than one model. Off by default;
+  failover chains per tier for failures that lie with the model, station pins, second opinions on the code review
+  (merged and judged by the engine), and an admin switch at runtime (Integrations page, `PUT /api/model-routing`).
+  Same branch, 2026-12-02 (asked for by Saravana): [ADR-0056](../adr/0056-cost-by-model-and-vendor.md) (proposed),
+  cost by model and vendor: a price book (config rates, the gateway's LiteLLM prices, Anthropic's dated list), every
+  call priced by the model that ran it, and a what-if estimate per model mix on the Models card.
+  **Left:** a live run with a real failover (a spent Opus window falling to Sonnet) and a non-Claude second opinion
+  through the gateway, and checking the gateway's prices arrive (Saravana).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog

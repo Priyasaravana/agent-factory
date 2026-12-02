@@ -63,6 +63,7 @@ Maps directly to our agents. See [security/threat-model.md](security/threat-mode
 ## 5. Agent engineering
 - ✅ Deterministic orchestration and LLM work only inside stations ("workflows before agents").
 - ✅ Smallest tool set per role; skills preloaded only where measured.
+- ✅ **Second opinions** (ADR-0055): another model reviews the same change; the engine merges the reports (strictest status, union of findings) and judges the merge · ⬜ other judging stations, evaluating model mixes with the harness.
 - ✅ **Evaluation harness** (ADR-0025): a fixed suite of products per workflow, run on every new version against the active one (pass rate, autonomy, Level 3, verified live, cost, loops, lead time). `block` keeps a version a candidate until nothing regressed; overrides need a recorded reason; rollback is never gated · ⬜ repeated runs per case, scheduled re-evaluation for model drift.
 - 🟡 Trace every agent call: ✅ per-call records (turns, time, cost, tools, denials) and redacted transcripts, with effort by station on Outcomes (ADR-0022); ⬜ export as OpenTelemetry GenAI spans.
 
@@ -112,10 +113,10 @@ Readiness signals only (21 + secret scan), pinned by `tests/test_pillars.py`. Tr
 | Pillar | State | Notes |
 |---|---|---|
 | Security | ✅ | secret refs + redaction, auth + audit, access rules, sandbox + egress allowlist, no root, threat model, model gateway with a virtual key per call (ADR-0036, optional), capability grants per station (ADR-0039) |
-| Reliability | 🟡 | `make backup` / `restore` / `upgrade`, loop and usage limits, SQLite reads under the lock · ✅ failure classes with retries and backoff, time limits in agent time (ADR-0043) · ⬜ single node, no HA, Postgres deferred |
+| Reliability | 🟡 | `make backup` / `restore` / `upgrade`, loop and usage limits, SQLite reads under the lock · ✅ failure classes with retries and backoff, time limits in agent time (ADR-0043) · ✅ no single model: failover chains per tier, off by default, switchable at runtime (ADR-0055) · ⬜ single node, no HA, Postgres deferred |
 | Performance & scalability | ⬜ | no measured capacity · parallel tasks (DAG) later |
 | Operability & observability | 🟡 | event log, per-call records, transcripts, Outcomes, runbook · ⬜ OpenTelemetry GenAI export |
-| Cost | ✅ | cost per delivered change (failed changes included), usage limits, model tiers per agent |
+| Cost | ✅ | cost per delivered change (failed changes included), usage limits, model tiers per agent · ✅ every call priced by its model and vendor, and a what-if estimate per model mix (ADR-0056) |
 | Interoperability | 🟡 | OpenAPI-first API, API tokens · ⬜ MCP integrations, issue intake, Backstage/Port plugin |
 | Usability | 🟡 | new UI, themes, ⌘K · product and change pages: a "Needs you" panel with the pending actions (engine-decided, `GET /api/attention`), collapsible panels with one-line summaries, events levelled error/warn/info/debug by the engine; no sideways scroll at 390 px · ⬜ accessibility check on the factory UI |
 | Maintainability | 🟡 | ruff, mypy (with a baseline), tsc, engine + e2e tests · `actions.py` is ~1,800 lines |

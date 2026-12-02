@@ -34,8 +34,10 @@ from agent_factory import (
     hostclock,
     image_scan,
     ledger,
+    model_routing,
     packs,
     pr_loop,
+    pricing,
     ready_for,
     repo_change,
     risk,
@@ -161,6 +163,8 @@ class StationContext:
     # the Helm release this station's deploy steps act on instead of production's: the change's
     # temporary validation environment (ADR-0046 slice 2, `validation.slot`); None: production
     slot: str | None = None
+    # the model the last agent call ended on (after any failover, ADR-0055)
+    last_model: str | None = None
 
     @property
     def release_name(self) -> str:
@@ -238,6 +242,22 @@ class StationContext:
         except (KeyError, ValueError):
             return names
         return [*names, *extra] if handler in STACK_SKILL_HANDLERS else names
+
+    def routing(self) -> model_routing.Routing:
+        """The model routing in force for this call (ADR-0055): the config with the admin's runtime
+        override on top. Read at every agent call, so flipping the switch applies to the next call."""
+        override = model_routing.parse_override(self.store.get_meta(model_routing.META_KEY))
+        return model_routing.effective(self.cfg.model_routing, override)
+
+    def prices(self) -> dict[str, pricing.Price]:
+        """The price book in force (ADR-0056): the config's rates, the gateway's, the shipped list."""
+        return pricing.book_from(self.cfg.model_prices, self.store.get_meta(pricing.GATEWAY_META))
+
+    def handler(self) -> str | None:
+        try:
+            return self.workflow_doc.station(self.station_id).handler_for(self.workflow_doc.works_on)
+        except (KeyError, ValueError):
+            return None
 
     @property
     def spec(self) -> AgentSpec:
@@ -447,10 +467,22 @@ class StationContext:
         protect_holdout: bool = True,
         secret_env: dict[str, str] | None = None,
         spec: AgentSpec | None = None,
+        model: str | None = None,
     ) -> AgentResult:
         """Run the station's agent, or `spec` instead: a second agent inside the same station (the
-        designer after the architect, ADR-0044 §4), with its own call record and the same grant."""
+        designer after the architect, ADR-0044 §4), with its own call record and the same grant.
+        `model` runs it on that model alone (a second opinion, ADR-0055); else the station's chain:
+        one model with routing off, the primary then its fallbacks with it on."""
         spec = spec or self.spec
+        routing = self.routing()
+        chain = [model] if model else model_routing.chain_for(routing, self.cfg.models, self.station_id, spec.model)
+        tried = [chain[0]]
+        if routing.enabled and not model and len(chain) > 1:
+            await self.emit(
+                EventKind.log,
+                f"model chain for agent '{spec.id}': {' → '.join(chain)}",
+                {"model_chain": chain, "routing_source": routing.source},
+            )
         protected = [str(self.ws.data_dir / "holdout")] if protect_holdout else []
 
         async def sink(kind: str, data: dict[str, Any]) -> None:
@@ -483,7 +515,7 @@ class StationContext:
             role=spec.id,
             prompt=prompt,
             cwd=self.worktree,
-            model=self.cfg.models.resolve(spec.model),
+            model=chain[0],
             system_prompt=compose_system_prompt(self, spec),
             tools=allowed,
             observe_only=spec.observe_only or not writes,
@@ -510,13 +542,32 @@ class StationContext:
                 self._emit,
                 skills=spec.skills,
                 preloaded=preload,
+                tier=spec.model,
             )
             res = await self._watched(req, call.wrap(sink))
+            priced = pricing.price_call(res.usage, res.cost_usd, self.prices())
+            res.cost_usd, res.pricing = priced.usd, priced.as_data()
             self._charge(res)
             await call.finish(res)
-            if res.ok or res.rate_limited or self.stop is not None:
+            self.last_model = req.model
+            if res.ok or self.stop is not None:
                 return res
             f = classify_agent(res.error, res.text)
+            if model_routing.fails_over(routing, f.rule, res.rate_limited) and (
+                nxt := model_routing.next_model(chain, tried)
+            ):
+                why = "its usage limit was reached" if res.rate_limited else f.cause
+                await self.emit(
+                    EventKind.decision,
+                    f"model {req.model} failed for agent '{spec.id}' ({why}): failing over to {nxt}",
+                    {"model_failover": {"from": req.model, "to": nxt, "rule": f.rule, "cause": why, "chain": chain}},
+                )
+                tried.append(nxt)
+                req = replace(req, model=nxt)
+                attempt = 0
+                continue
+            if res.rate_limited:
+                return res
             if f.rule in ("call_budget", "model_budget"):
                 self._stop_budget(f, res, spec.id)
                 return res
@@ -2601,8 +2652,13 @@ Each finding names the file and says what to change."""
         if attempt == 1:
             prompt += "\n\nYOUR PREVIOUS REPORT WAS INCOMPLETE:\n- " + "\n- ".join(verdict.problems)
     assert verdict is not None
+    opinions: dict[str, Any] = {}
+    if verdict.complete:
+        report, verdict, opinions = await _second_opinions(ctx, prompt, ids, report, verdict)
     out.mkdir(parents=True, exist_ok=True)
     evidence = {"iteration": ctx.change.iteration, "report": report, "judgement": verdict.as_data()}
+    if opinions:
+        evidence["second_opinions"] = opinions
     (out / "review.json").write_text(json.dumps(evidence, indent=2))
     await ctx.emit(EventKind.decision, verdict.headline(), {"review": evidence})
     if verdict.complete:
@@ -2617,6 +2673,52 @@ Each finding names the file and says what to change."""
         verdict.headline(),
         "Spec review found problems to fix:\n- " + "\n- ".join(verdict.blocking),
     )
+
+
+async def _second_opinions(
+    ctx: StationContext, prompt: str, ids: list[str], report: dict[str, Any], verdict: Any
+) -> tuple[dict[str, Any], Any, dict[str, Any]]:
+    """Other models review the same change (ADR-0055); the engine merges and judges the merge.
+
+    A second opinion only ever adds: one that can't be had (a limit, an error, an incomplete
+    report) is recorded and left out, and the primary's complete review stands."""
+    routing = ctx.routing()
+    primary = ctx.last_model or ""
+    extra = model_routing.second_opinions(routing, ctx.station_id, ctx.handler(), primary)
+    if not extra:
+        return report, verdict, {}
+    reports: dict[str, dict[str, Any]] = {primary: report}
+    record: dict[str, Any] = {"primary": primary, "mode": routing.second_opinion_mode, "models": {}}
+    for m in extra:
+        res = await ctx.agent(prompt, REVIEW_SCHEMA, model=m)
+        if ctx.stop is not None:
+            record["models"][m] = {"used": False, "why": "the change was stopped (budget or infra)"}
+            break
+        if res.rate_limited or not res.ok or not isinstance(res.structured, dict):
+            why = "rate limited" if res.rate_limited else (res.error or "no report")[:300]
+            record["models"][m] = {"used": False, "why": why}
+            await ctx.emit(EventKind.log, f"second opinion from {m} unavailable: {why}", {"second_opinion": m})
+            continue
+        own = judge(ids, res.structured)
+        if not own.complete:
+            record["models"][m] = {"used": False, "why": "incomplete report: " + "; ".join(own.problems)[:300]}
+            continue
+        reports[m] = res.structured
+        record["models"][m] = {"used": True, "report": res.structured, "judgement": own.as_data()}
+    if len(reports) == 1:
+        return report, verdict, record
+    merged = model_routing.merge_reviews(reports, primary, routing.second_opinion_mode)
+    merged_verdict = judge(ids, merged)
+    record["primary_judgement"] = verdict.as_data()
+    changed = merged_verdict.passed != verdict.passed
+    await ctx.emit(
+        EventKind.decision,
+        f"second opinion from {', '.join(m for m in reports if m != primary)}: "
+        + ("changed the verdict" if changed else "agreed with the verdict")
+        + f" ({len(merged_verdict.blocking)} blocking after merge, {routing.second_opinion_mode})",
+        {"second_opinion": {k: v for k, v in record.items() if k != "models"} | {"changed": changed}},
+    )
+    return merged, merged_verdict, record
 
 
 # ------------------------------------------------------------- change risk --

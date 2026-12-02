@@ -364,7 +364,7 @@ class Change(BaseModel):
     pause: Pause | None = None  # paused_limits: what it waits on and whether the time is known (UX-18)
     summary: str | None = None
     outcome: Outcome | None = None  # accepted or closed by a person (J2); None: neither yet
-    # model spend on two meters (L-5): the agent CLI's own price of each call (Anthropic list prices),
+    # model spend on two meters (L-5): the factory's price of each call (its price book, ADR-0056),
     # and, with a model gateway (ADR-0036), the gateway's, which its per-call cap is enforced on
     cost_usd: float = 0.0
     gateway_spend_usd: float = 0.0
@@ -2365,3 +2365,79 @@ class FromGitHubInput(BaseModel):
 
 
 Product.model_rebuild()
+
+
+# ----------------------------------------------------------- model routing --
+class SecondOpinionInput(BaseModel):
+    enabled: bool | None = None
+    stations: list[str] | None = None
+    models: list[str] | None = None
+    mode: Literal["strict", "advisory"] | None = None
+
+
+class ModelRoutingInput(BaseModel):
+    """An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+    `reset` drops every runtime change and goes back to the config's `model_routing`."""
+
+    enabled: bool | None = None
+    failover: bool | None = None
+    max_failovers: int | None = Field(default=None, ge=0, le=5)
+    chains: dict[str, list[str]] | None = None
+    stations: dict[str, str] | None = None
+    second_opinion: SecondOpinionInput | None = None
+    reset: bool = False
+
+
+class ModelRoutingView(BaseModel):
+    enabled: bool
+    failover: bool
+    max_failovers: int
+    chains: dict[str, list[str]]  # as set (tier -> models)
+    stations: dict[str, str]  # station pins (station id -> tier or model)
+    second_opinion: dict[str, Any]
+    source: Literal["config", "admin"]  # where these settings come from
+    updated_by: str | None = None
+    updated_at: str | None = None
+    tiers: dict[str, str]  # models.<tier>: what each tier is with routing off
+    effective: dict[str, list[str]]  # the chain each tier's calls use now (one model when off)
+    pinned: dict[str, list[str]]  # the chain each pinned station's calls use now
+    gateway: str  # direct | litellm: non-Claude models need litellm
+    editable: bool  # the caller is an admin
+    problems: list[str] = Field(default_factory=list)  # why the settings can't run (empty: they can)
+
+
+# ------------------------------------------------------------------ pricing --
+class PriceView(BaseModel):
+    model: str
+    vendor: str = ""
+    input: float | None = None  # USD per million tokens; None: no price known
+    output: float | None = None
+    cache_read: float | None = None
+    cache_write: float | None = None
+    source: str = ""  # config | gateway | shipped; empty: unpriced
+    as_of: str = ""
+    priced: bool = True
+
+
+class CostRow(BaseModel):
+    station: str
+    model: str
+    role: str  # primary | second opinion
+    vendor: str = ""
+    tokens: dict[str, int]
+    usd: float | None = None  # None: the model has no price
+
+
+class CostEstimateView(BaseModel):
+    """What a new product costs with these models (ADR-0056): the tokens this factory's recent new
+    products used, station by station, priced on the models the routing gives each station."""
+
+    mode: str
+    deliveries: int = 0
+    usd: float | None = None  # per new product with this routing; None: nothing to estimate from
+    recorded_usd: float | None = None  # what those products cost as recorded, for comparison
+    complete: bool = True  # every model in play has a price
+    unpriced: list[str] = Field(default_factory=list)
+    stations: list[CostRow] = Field(default_factory=list)
+    prices: list[PriceView] = Field(default_factory=list)  # every model the routing can use
+    text: str

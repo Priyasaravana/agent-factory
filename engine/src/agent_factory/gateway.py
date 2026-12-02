@@ -223,6 +223,8 @@ class LiteLLMGateway:
         self.http = http or urllib_http
         self.state = Readiness("unknown", ["not checked yet"])
         self.change_spend: dict[str, float] = {}  # reported cost per change, for the change budget
+        # LiteLLM's `/model/info` as last read (ADR-0056: the price of each model it serves), or None
+        self.model_info: dict[str, Any] | None = None
 
     def _admin(self) -> dict[str, str]:
         key = self.secrets.resolve_optional(self.cfg.admin_key_ref)
@@ -252,7 +254,19 @@ class LiteLLMGateway:
             self.state = Readiness(
                 "ready", [f"litellm at {self.cfg.url}", f"credential: {self.cfg.credential}", "virtual key per call"]
             )
+            await self._read_prices()
         return self.state
+
+    async def _read_prices(self) -> None:
+        """What each served model costs (ADR-0056), from LiteLLM's cost map. A failure keeps the
+        last prices read: pricing falls back, it never stops a call."""
+        try:
+            status, body = await self.http("GET", self._url("/model/info"), self._admin(), None)
+        except Exception as exc:  # noqa: BLE001 - prices are best effort
+            log.warning("could not read model prices from the gateway: %s", type(exc).__name__)
+            return
+        if status == 200 and isinstance(body, dict):
+            self.model_info = body
 
     async def open(self, scope: CallScope) -> GatewaySession:
         # what this engine counted, or what the change recorded (it survives a restart; this map doesn't)
