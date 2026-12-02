@@ -54,6 +54,7 @@ def record(product: Product, factory_id: str, previous: Release | None = None) -
             "revision": r.revision,
             "color": r.color,
             "at": r.at.isoformat(),
+            "restored_at": r.restored_at.isoformat() if r.restored_at else None,
         }
 
     return {
@@ -91,7 +92,9 @@ def problems(doc: Any, *, factory_id: str | None = None) -> list[str]:
     out = []
     if factory_id is not None and doc.get("factory_id") != factory_id:
         out.append(f"recorded by factory {doc.get('factory_id')}, not {factory_id}")
-    h = doc.get("healthy") or {}
+    h = doc.get("healthy")
+    if not isinstance(h, dict):
+        return [*out, "the healthy release is malformed"]
     for key in ("namespace", "helm_release", "revision", "digest", "image"):
         if not h.get(key):
             out.append(f"the healthy release has no {key}")
@@ -99,8 +102,16 @@ def problems(doc: Any, *, factory_id: str | None = None) -> list[str]:
         out.append("the digest is not sha256")
     if not isinstance(h.get("revision"), int):
         out.append("the revision is not a number")
-    if doc.get("retired"):
-        out.append("the product is retired: nothing to roll back")
+    product = doc.get("product")
+    if not isinstance(product, dict) or not product.get("id") or not _SLUG.fullmatch(str(product.get("slug", ""))):
+        out.append("the record has no valid product identity")
+    try:
+        rel = as_release(doc)
+        recorded = rel.restored_at or rel.at
+        if rel.at.utcoffset() is None or recorded.utcoffset() is None or recorded < rel.at:
+            out.append("the healthy release has invalid timestamps")
+    except (KeyError, TypeError, ValueError):
+        out.append("the healthy release is malformed")
     return out
 
 
@@ -134,13 +145,18 @@ def read_mirror(folder: Any, fingerprint: str) -> tuple[list[dict[str, Any]], li
         return [], [f"the mirror's key is {signing.fingerprint(blob)}, not the trusted {fingerprint}"]
     good: list[dict[str, Any]] = []
     for path in sorted((root / "releases").glob("*.json")):
-        body = path.read_bytes()
-        sig = Path(str(path) + ".sig")
-        c = signing.check(signed_message(body), sig.read_text() if sig.is_file() else None, {blob})
+        try:
+            body = path.read_bytes()
+            sig = Path(str(path) + ".sig")
+            signature = sig.read_text() if sig.is_file() else None
+            doc = json.loads(body)
+        except (OSError, ValueError) as exc:
+            refused.append(f"{path.name}: record could not be read ({type(exc).__name__})")
+            continue
+        c = signing.check(signed_message(body), signature, {blob})
         if not c.ok:
             refused.append(f"{path.name}: {c.reason or 'signature does not verify'}")
             continue
-        doc = json.loads(body)
         if bad := problems(doc, factory_id=str(meta.get("factory_id"))):
             refused.append(f"{path.name}: {'; '.join(bad)}")
             continue

@@ -250,6 +250,7 @@ def _mirror(action: str, folder: str, fingerprint: str, confirm: bool) -> None:
     response asks before acting on it until a reading matches it with the live one."""
     from agent_factory import continuity
     from agent_factory.engine.operations import RECONCILE
+    from agent_factory.telemetry import FACTORY_ID_META
 
     docs, refused = continuity.read_mirror(folder, fingerprint)
     for r in refused:
@@ -257,17 +258,28 @@ def _mirror(action: str, folder: str, fingerprint: str, confirm: bool) -> None:
     if action == "verify" or not docs:
         print(f"{len(docs)} record(s) verify" + ("" if docs else "; nothing to promote"))
         sys.exit(1 if refused or not docs else 0)
+    if refused:
+        sys.exit(1)
     _, store = _store()
-    by_slug = {p.slug: p for p in store.list_products()}  # type: ignore[attr-defined]
+    own = store.get_meta(FACTORY_ID_META)  # type: ignore[attr-defined]
+    if any(doc["factory_id"] != own for doc in docs):
+        sys.exit("refused: the mirror belongs to a different factory; restore its backup first")
+    by_id = {p.id: p for p in store.list_products()}  # type: ignore[attr-defined]
     changed: list[str] = []
     for doc in docs:
         slug = doc["product"]["slug"]
-        p = by_slug.get(slug)
-        if p is None:
-            print(f"skip     {slug}: not in this factory (restore its backup first; the mirror holds releases only)")
+        if doc.get("retired"):
+            print(f"skip     {slug}: the mirror records this product as retired")
+            continue
+        p = by_id.get(doc["product"]["id"])
+        if p is None or p.slug != slug:
+            print(f"skip     {slug}: no matching product in this factory (restore its backup first)")
+            continue
+        if p.retirement is not None or p.archived_at:
+            print(f"skip     {slug}: the product is archived or retired in this factory")
             continue
         rel = continuity.as_release(doc)
-        if p.release is not None and p.release.at >= rel.at:
+        if p.release is not None and (p.release.restored_at or p.release.at) >= (rel.restored_at or rel.at):
             print(f"keep     {slug}: this factory's record is as new (iteration {p.release.iteration})")
             continue
         print(f"{'take' if confirm else 'would take'}  {slug}: iteration {rel.iteration}, revision {rel.revision}")

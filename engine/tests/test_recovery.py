@@ -104,6 +104,29 @@ def test_a_record_holds_identities_and_digests_only():
         assert word not in text
 
 
+def test_mirror_promotion_recognizes_a_newer_rollback_to_an_older_release(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent_factory import cli
+
+    current = product()
+    restored = PREV.model_copy(update={"restored_at": T0 + timedelta(hours=1)})
+    doc = continuity.record(product(restored), "f" * 32)
+    saved = []
+    store = SimpleNamespace(
+        list_products=lambda: [current],
+        save_product=saved.append,
+        get_meta=lambda key: "f" * 32 if key == "factory_id" else None,
+        set_meta=lambda *_: None,
+    )
+    monkeypatch.setattr(continuity, "read_mirror", lambda *_: ([doc], []))
+    monkeypatch.setattr(cli, "_store", lambda: (None, store))
+    cli._mirror("promote", "mirror", "trusted", True)
+    assert len(saved) == 1 and saved[0].release == restored
+    cli._mirror("promote", "mirror", "trusted", True)
+    assert len(saved) == 1
+
+
 def _mirror(tmp_path: Path, signer: signing.LocalSigner) -> Path:
     root = tmp_path / "mirror"
     (root / "releases").mkdir(parents=True)

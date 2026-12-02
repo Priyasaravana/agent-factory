@@ -33,11 +33,12 @@ RESTORABLE = {"deployed", "superseded"}
 
 
 def fingerprint(line: str) -> str:
-    blob = base64.b64decode(line.split()[1])
+    _, encoded = line.split()
+    blob = base64.b64decode(encoded, validate=True)
     return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
 
 
-def verify(record: Path, key_line: str) -> str:
+def verify(record: Path, body: bytes, key_line: str) -> str:
     """'' when the signature holds; else why not."""
     sig = Path(str(record) + ".sig")
     if not sig.is_file():
@@ -49,7 +50,7 @@ def verify(record: Path, key_line: str) -> str:
         allowed.write_text(f'{IDENTITY} namespaces="{NAMESPACE}" {key_line}\n')
         res = subprocess.run(  # noqa: S603
             ["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", IDENTITY, "-n", NAMESPACE, "-s", str(sig)],  # noqa: S607
-            input=DOMAIN + record.read_bytes(),
+            input=DOMAIN + body,
             capture_output=True,
             check=False,
         )
@@ -67,16 +68,25 @@ def main(argv: list[str] | None = None) -> int:
     meta_file = a.record.parent.parent / "factory.json"
     try:
         meta = json.loads(meta_file.read_text())
-        key_line = str(meta["signing_key"])
-        doc = json.loads(a.record.read_bytes())
-    except (OSError, ValueError, KeyError) as exc:
+        key_line = " ".join(str(meta["signing_key"]).split())
+        key_fingerprint = fingerprint(key_line)
+        body = a.record.read_bytes()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"refused: can't read the mirror ({type(exc).__name__})")
         return 1
-    if fingerprint(key_line) != a.fingerprint:
-        print(f"refused: the mirror's key is {fingerprint(key_line)}, not the one you trust ({a.fingerprint})")
+    if key_fingerprint != a.fingerprint:
+        print(f"refused: the mirror's key is {key_fingerprint}, not the one you trust ({a.fingerprint})")
         return 1
-    if why := verify(a.record, key_line):
+    if why := verify(a.record, body, key_line):
         print(f"refused: {why}")
+        return 1
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        print("refused: the signed record is not JSON")
+        return 1
+    if not isinstance(doc, dict) or doc.get("schema") != DOMAIN.rstrip().decode():
+        print("refused: the signed record has an unknown schema")
         return 1
     if doc.get("retired"):
         print("refused: the product is retired")

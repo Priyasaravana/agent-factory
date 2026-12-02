@@ -201,6 +201,8 @@ class Retirer:
             self._log(product, status != "failed", detail, by, {"step": nxt.id, "title": nxt.title, "status": status})
             if status == "failed":
                 break
+        if r.done:
+            self.m.operations.mirror_soon(product, "product retired")
         if latest is not None:
             self.store.add_event(
                 latest.id,

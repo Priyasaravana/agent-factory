@@ -5336,6 +5336,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Restored At */
+            restored_at?: string | null;
         };
         /** ReorderStationsInput */
         ReorderStationsInput: {

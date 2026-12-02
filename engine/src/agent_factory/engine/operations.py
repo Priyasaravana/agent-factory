@@ -568,7 +568,7 @@ class Operations:
                 summary = f"held for the owner: {step.reason}"
                 self._respond_record(product, item, now, by, ok=False, summary=summary, data=data)
             return self.episode(product, item)
-        if step.ask:
+        if step.ask and not (forced and step.action == ep.proposed):
             if step.action != ep.proposed:
                 data = {"ask": True, "step": step.action, "reason": step.reason, "live": live.as_data()}
                 summary = f"proposed to the owner: {rules.ACTION_TEXT[step.action]} ({step.reason})"
@@ -685,10 +685,9 @@ class Operations:
                 if res.ok and previous is not None:
                     # the previous release is the healthy one now: a later re-apply restores it, never the failed one
                     failed = product.release
-                    product.release = previous
+                    product.release = previous.model_copy(update={"restored_at": now})
                     self.store.save_product(product)
                     res.data["rolled_back_from"] = failed.model_dump(mode="json")
-                    self.mirror_soon(product, f"incident {item.id}: rolled back")
             else:
                 restart = getattr(deploy, "restart", None)
                 res = (
@@ -702,12 +701,16 @@ class Operations:
         summary = f"{verb}: {res.summary}" if res.ok else f"{verb} failed: {res.summary}"
         # what the command said when it failed (Helm's or kubectl's own words), redacted: the owner needs it
         detail = REDACTOR.text((res.detail or "").strip())[-1500:] if not res.ok else ""
-        return self._respond_record(
+        recorded = self._respond_record(
             product, item, now, by, ok=res.ok, summary=summary + f" (because {step.reason})",
             data={"step": step.action, "ran": True, "reason": step.reason, "snapshot": snapshot, "detail": detail,
                   "refused": res.data.get("refused", []), "verify": res.data.get("verify", []),
+                  **({"rolled_back_from": res.data["rolled_back_from"]} if "rolled_back_from" in res.data else {}),
                   "live": live.as_data()},
         )  # fmt: skip
+        if "rolled_back_from" in res.data:
+            self.mirror_soon(product, f"incident {item.id}: rolled back")
+        return recorded
 
     def _restored(self, product: Product, item: WorkItem, ep: rules.Episode, at: datetime) -> None:
         ep.state, ep.restored_at = "restored", at
@@ -753,7 +756,7 @@ class Operations:
         self.store.save_work_items([defect])
         self._record(product, "respond", True, f"code defect proven: bug item {defect.id} raised", "factory",
                      {"incident": item.id, "defect": defect.id})  # fmt: skip
-        if self.cfg.upkeep_start != "auto":
+        if self.cfg.upkeep_start != "auto" or defect.status != "open":
             return
         from agent_factory.engine.pipeline import FactoryError
         from agent_factory.models import ChangeKind, ChangeSource

@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from agent_factory import ledger, untrusted, waiting
+from agent_factory import ledger, untrusted
 from agent_factory.agents.runner import AgentRequest
 from agent_factory.models import EventKind, Product, WorkItem
 from agent_factory.observe import AgentCall
@@ -43,8 +43,11 @@ SCHEMA: dict[str, Any] = {
 def prompt(product: Product, incident: str, snapshot: str) -> str:
     return f"""{untrusted.RULE}
 
-You diagnose a production incident of the product "{product.title}" ({incident}). The factory has already taken a
-snapshot and is restoring service; you only explain what the snapshot shows. Read `snapshot.txt` in your working
+You diagnose production incident {incident}. The factory has already taken a snapshot and is restoring service.
+You only explain what the snapshot shows. Product name:
+{untrusted.block("product name", product.title)}
+
+Read `snapshot.txt` in your working
 folder: it is all you have (pods, events, failing pods' log tails, the release history, the live state against the
 recorded release). You can't reach the cluster or the code.
 
@@ -104,12 +107,13 @@ async def run(ops: Operations, product: Product, item: WorkItem, snapshot_file: 
             return None
 
         async def emit(kind: EventKind, message: str, data: dict[str, Any]) -> None:
-            m.store.add_event(change.id, kind, message, station="operate", data=data)
+            ops._record(
+                product, "diagnose", True, message, "factory", {"incident": item.id, "event": kind.value, **data}
+            )
 
-        call = AgentCall(m.ws.data_dir / "artifacts" / change.id, "diagnosis", "diagnostician", req.model, emit)
+        # Incident work happens after the release is sealed. Keep its transcript and accounting with the incident.
+        call = AgentCall(snapshot_file.parent, "diagnosis", "diagnostician", req.model, emit)
         res = await m.agents.run(req, call.wrap(quiet))
-        waiting.charge(change, res.cost_usd, waiting.call_gateway_usd(res.gateway))
-        m.store.save_change(change)  # the diagnosis's model spend belongs to the release's change
         await call.finish(res)
     except Exception as exc:  # noqa: BLE001 - a diagnosis that can't run changes nothing about restoring service
         ops._record(product, "diagnose", False, f"diagnosis not available: {type(exc).__name__}", "factory",
