@@ -45,6 +45,8 @@ export default function EvidencePanel({
   const [busy, setBusy] = useState(false);
   const [sealing, setSealing] = useState(false);
   const qc = useQueryClient();
+  // licensed report packs (the compliance report): listed only in an edition that has them
+  const packs = useQuery({ queryKey: ["report-packs"], queryFn: () => unwrap(api.GET("/api/report-packs")) });
   const e = q.data;
 
   async function sealAgain() {
@@ -110,10 +112,10 @@ export default function EvidencePanel({
     ...(e.added ?? []).map((p) => `added after the seal: ${p}`),
   ];
 
-  async function download() {
+  async function download(path = `/api/changes/${changeId}/evidence/bundle`, name = `evidence-${changeId}.zip`) {
     setBusy(true);
     try {
-      const r = await fetch(`/api/changes/${changeId}/evidence/bundle`);
+      const r = await fetch(path);
       if (!r.ok) {
         const body = (await r.json().catch(() => ({}))) as { detail?: string };
         throw new Error(body.detail ?? `download failed (${r.status})`);
@@ -121,7 +123,7 @@ export default function EvidencePanel({
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `evidence-${changeId}.zip`;
+      a.download = name;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -254,7 +256,18 @@ export default function EvidencePanel({
           </ul>
         )}
         <div>
-          <button className="tab" onClick={download} disabled={busy}>
+          {(packs.data ?? []).map((p) => (
+            <button
+              key={p.id}
+              className="tab"
+              disabled={busy || !e.intact}
+              title={e.intact ? `Built from this sealed evidence, after verifying it` : "The evidence doesn't verify"}
+              onClick={() => download(`/api/changes/${changeId}/reports/${p.id}`, `${p.id}-${changeId}.zip`)}
+            >
+              <Download className="size-3.5" /> {p.title}
+            </button>
+          ))}
+          <button className="tab" onClick={() => download()} disabled={busy}>
             <Download className="inline size-3" />{" "}
             {busy ? "preparing…" : "Download bundle (.zip)"}
           </button>{" "}

@@ -699,6 +699,8 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   reaches telemetry).
 
 **Phase D. First paid features (by 2026-12-14)**
+- **Integration (2026-12-07):** #237 merged. Phase D reloads the factory scope after password sign-in.
+- **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
   🟡 **SSO part 1, OIDC, built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
@@ -745,6 +747,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   seal untouched, shows "not sealed" with the reason and offers **Seal the evidence again**. Not built: PKCS#11 (an
   on-premises HSM). Review fixes: the whole evidence update is staged before publication and the returned
   signature is checked; shutdown lets a seal under way finish. **Left:** the live check with a real KMS key (Saravana).
+  🟡 **The compliance pack built 2026-12-01 on `feat/phase-d-compliance-ui`** ([ADR-0056](../adr/0056-compliance-report-pack.md),
+  proposed; built in December, decided by Saravana 2026-12-01, ISO/IEC 27001:2022 Annex A and SOC 2): `licensed/…/compliance`
+  (facts from the sealed folder, 24 controls, "aligned with" only, HTML, JSON and CSV), registered at `report_pack`
+  behind `licence.Live`; core `GET /api/report-packs` and `GET /api/changes/{id}/reports/{pack}` (the seal verified
+  first, the pack reads a copy, nothing written into the evidence). **Left:** the live check on the enterprise image
+  with a `compliance` licence (Saravana).
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the
@@ -761,9 +769,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   and the product page (one "What's next" from the engine, the health card with app and telemetry apart, the release
   and incident timeline, More menu). Engine: `overview.py`, `timeline.py`, `GET /api/products/{id}/overview`,
   `GET /api/estimate`, `HealthView.sign_in` / `summary`. Checks: `web/e2e/ui_redesign.py` in CI `e2e`. **Left:**
-  slices 4–6, the factory scope and two-factory test (after telemetry's factory id), the rehearsal with a seeded
-  incident and a person, the rest of UI-24; questions 2–6 of the plan are built on its proposed answers until
+  the rehearsal with a seeded incident and a person; questions 2–6 of the plan are built on its proposed answers until
   Saravana says otherwise.
+  🟡 **Slices 4–6, the factory scope and UI-24 built 2026-12-01 on `feat/phase-d-compliance-ui`**
+  ([plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 4–6"): Insights against baselines, the admin-only
+  Factory settings API and page, the workflow editor's tabs, the integrations summary, the sign-in page, the static
+  site in `site/`, the server-decided factory scope with its two-factory test, and UI-24's remaining fields.
 - **Done when (paid features):** each works on the enterprise image and is absent from core; safety features stay
   in core.
 - **Done when (the UI, core; its own criterion, since the "absent from core" gate above doesn't apply to it):** every

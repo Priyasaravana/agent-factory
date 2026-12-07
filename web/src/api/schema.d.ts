@@ -2132,6 +2132,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)
+         * @description The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)
+         */
+        get: operations["list_report_packs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/changes/{change_id}/reports/{pack_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin
+         * @description Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin
+         */
+        get: operations["download_change_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/factory-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured
+         * @description What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured
+         */
+        get: operations["get_factory_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes
+         * @description Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes
+         */
+        get: operations["get_scope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/products/{product_id}/telemetry": {
         parameters: {
             query?: never;
@@ -2778,6 +2858,25 @@ export interface components {
             last_detail: string;
             /** Clears At */
             clears_at?: string | null;
+        };
+        /**
+         * Baselines
+         * @description The G0 baselines recorded on this install (`agent-factory baselines`): what Insights compares against (UI-30).
+         */
+        Baselines: {
+            /** Lead Time P50 S */
+            lead_time_p50_s?: number | null;
+            /** Change Failure Rate */
+            change_failure_rate?: number | null;
+            /** Cost Per Delivery Usd */
+            cost_per_delivery_usd?: number | null;
+            /** Taken At */
+            taken_at?: string | null;
+            /**
+             * Changes
+             * @default 0
+             */
+            changes: number;
         };
         /**
          * BlueprintUse
@@ -3979,6 +4078,18 @@ export interface components {
             points?: string[];
         };
         /**
+         * FactorySettingsView
+         * @description What the factory is set to, for its admins (UI-44): approved fields only, never a secret or its reference.
+         */
+        FactorySettingsView: {
+            /** Factory Id */
+            factory_id: string;
+            /** Sections */
+            sections: components["schemas"]["SettingSection"][];
+            /** Local Override */
+            local_override: boolean;
+        };
+        /**
          * FactoryStatus
          * @description The shell's one health dot (UI-01): ready, or how many things to check, in plain words.
          */
@@ -4645,6 +4756,7 @@ export interface components {
         OutcomesView: {
             /** Window Days */
             window_days: number;
+            baselines?: components["schemas"]["Baselines"] | null;
             /**
              * Since
              * Format: date-time
@@ -5513,6 +5625,16 @@ export interface components {
             }[];
         };
         /**
+         * ReportPackView
+         * @description A report a licensed report pack can render from a change's sealed evidence (ADR-0051 `report_pack`).
+         */
+        ReportPackView: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
          * RequiredAction
          * @description What a person must do before a held change can resume (ADR-0043 §4).
          */
@@ -5893,6 +6015,32 @@ export interface components {
             /** Runs */
             runs?: components["schemas"]["ScreenshotRun"][];
             review?: components["schemas"]["UiReviewView"] | null;
+        };
+        /**
+         * SettingField
+         * @description One approved config field (UI-44): its effective value, or for a credential only its status.
+         */
+        SettingField: {
+            /** Path */
+            path: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value?: unknown;
+            /** Credential */
+            credential?: ("configured" | "missing" | "not needed") | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "default" | "local";
+        };
+        /** SettingSection */
+        SettingSection: {
+            /** Section */
+            section: string;
+            /** Fields */
+            fields: components["schemas"]["SettingField"][];
         };
         /** SkillDetail */
         SkillDetail: {
@@ -10819,6 +10967,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_packs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPackView"][];
+                };
+            };
+        };
+    };
+    download_change_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+                pack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_factory_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactorySettingsView"];
+                };
+            };
+        };
+    };
+    get_scope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

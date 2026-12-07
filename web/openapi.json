@@ -5356,6 +5356,130 @@
         }
       }
     },
+    "/api/report-packs": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)",
+        "description": "The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)",
+        "operationId": "list_report_packs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportPackView"
+                  },
+                  "type": "array",
+                  "title": "Response List Report Packs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/changes/{change_id}/reports/{pack_id}": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin",
+        "description": "Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin",
+        "operationId": "download_change_report",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          },
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pack Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/factory-settings": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured",
+        "description": "What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured",
+        "operationId": "get_factory_settings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactorySettingsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scope": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "description": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "operationId": "get_scope",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Get Scope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/telemetry": {
       "get": {
         "tags": [
@@ -6852,6 +6976,63 @@
         },
         "type": "object",
         "title": "AvailabilityView"
+      },
+      "Baselines": {
+        "properties": {
+          "lead_time_p50_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Time P50 S"
+          },
+          "change_failure_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Failure Rate"
+          },
+          "cost_per_delivery_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Delivery Usd"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "changes": {
+            "type": "integer",
+            "title": "Changes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Baselines",
+        "description": "The G0 baselines recorded on this install (`agent-factory baselines`): what Insights compares against (UI-30)."
       },
       "BlueprintUse": {
         "properties": {
@@ -9843,6 +10024,33 @@
         "title": "ExtensionView",
         "description": "One extension, or one feature the licensed edition offered, and what became of it (ADR-0051)."
       },
+      "FactorySettingsView": {
+        "properties": {
+          "factory_id": {
+            "type": "string",
+            "title": "Factory Id"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SettingSection"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "local_override": {
+            "type": "boolean",
+            "title": "Local Override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "factory_id",
+          "sections",
+          "local_override"
+        ],
+        "title": "FactorySettingsView",
+        "description": "What the factory is set to, for its admins (UI-44): approved fields only, never a secret or its reference."
+      },
       "FactoryStatus": {
         "properties": {
           "state": {
@@ -11306,6 +11514,16 @@
           "window_days": {
             "type": "integer",
             "title": "Window Days"
+          },
+          "baselines": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Baselines"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "type": "string",
@@ -13366,6 +13584,25 @@
         ],
         "title": "RepoSourcesView"
       },
+      "ReportPackView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ReportPackView",
+        "description": "A report a licensed report pack can render from a change's sealed evidence (ADR-0051 `report_pack`)."
+      },
       "RequiredAction": {
         "properties": {
           "kind": {
@@ -14212,6 +14449,74 @@
         },
         "type": "object",
         "title": "ScreenshotsView"
+      },
+      "SettingField": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "missing",
+                  "not needed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "local"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "label",
+          "source"
+        ],
+        "title": "SettingField",
+        "description": "One approved config field (UI-44): its effective value, or for a credential only its status."
+      },
+      "SettingSection": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SettingField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section",
+          "fields"
+        ],
+        "title": "SettingSection"
       },
       "SkillDetail": {
         "properties": {

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from agent_factory.models import DurationStat, OutcomesView
+from agent_factory.models import Baselines, DurationStat, OutcomesView
 
 BEGIN = "<!-- baselines:begin (written by `agent-factory baselines`; don't edit by hand) -->"
 END = "<!-- baselines:end -->"
@@ -81,3 +81,29 @@ def write_into(doc: str, new: str) -> str:
         head, tail = doc.split(marker, 1)
         return head.rstrip("\n") + "\n\n" + new + marker + tail
     return doc.rstrip("\n") + "\n\n" + new
+
+
+META = "g0_baselines"
+
+
+def record(store: object, v: OutcomesView, taken: datetime) -> Baselines:
+    """Keep the three numbers Insights compares against (UI-30) in the store's meta, beside the markdown record."""
+    b = Baselines(
+        lead_time_p50_s=v.lead_time.median_s,
+        change_failure_rate=v.change_failure_rate,
+        cost_per_delivery_usd=v.cost_per_delivery_usd,
+        taken_at=taken,
+        changes=v.finished,
+    )
+    store.set_meta(META, b.model_dump_json())  # type: ignore[attr-defined]
+    return b
+
+
+def recorded(store: object) -> Baselines | None:
+    raw = store.get_meta(META)  # type: ignore[attr-defined]
+    if not raw:
+        return None
+    try:
+        return Baselines.model_validate_json(raw)
+    except ValueError:
+        return None
