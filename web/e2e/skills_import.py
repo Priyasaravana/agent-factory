@@ -12,6 +12,7 @@ with sync_playwright() as p:
     page = b.new_page(viewport={"width": 1300, "height": 1400})
     page.on("dialog", lambda d: d.accept())
     page.goto(f"{BASE}/skills")
+    page.get_by_role("button", name="Import a skill").click()  # a dialog on demand (UI-42)
     page.get_by_label("skill repo").fill("BuilderIO/skills")
     page.get_by_label("skill path").fill("skills/plan-arbiter")
     page.get_by_role("button", name="Review").click()
@@ -34,6 +35,7 @@ with sync_playwright() as p:
 
     # the picker in the agent editor offers it, pinned
     page.goto(f"{BASE}/workflows/new-product/edit")
+    page.get_by_role("tab", name="Agents").click()  # the editor's tabs (UI-41)
     page.get_by_role("button", name="Edit").first.click()
     expect(page.get_by_text("plan-arbiter")).to_be_visible()
     expect(page.locator("label", has_text="plan-arbiter").locator(".pill")).to_contain_text("github @")

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { enterScope, leaveScope } from "./scope";
 
 /** The auth gateway's API (its own service at /auth, not the engine). */
 export type Me = {
@@ -61,13 +62,36 @@ async function loadMe(): Promise<AuthState> {
   }
 }
 
+async function readScope(signal: AbortSignal): Promise<string> {
+  try {
+    const response = await fetch("/api/scope", { credentials: "same-origin", signal });
+    if (!response.ok) return "";
+    const result = (await response.json()) as { factory_id?: string };
+    return result.factory_id ?? "";
+  } catch {
+    return "";
+  }
+}
+
 const Ctx = createContext<AuthState>({ kind: "loading" });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["me"],
-    queryFn: loadMe,
+    queryFn: async ({ signal }) => {
+      const auth = await loadMe();
+      if (auth.kind === "signed-out" || (auth.kind === "signed-in" && auth.me.must_change)) {
+        if (!signal.aborted) leaveScope(qc);
+        return { auth, factoryId: "" };
+      }
+      const factoryId = await readScope(signal);
+      if (!signal.aborted) {
+        if (factoryId) enterScope(qc, factoryId);
+        else leaveScope(qc);
+      }
+      return { auth, factoryId };
+    },
     staleTime: 60_000,
     retry: false,
   });
@@ -77,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("factory-auth-changed", again);
   }, [qc]);
   return (
-    <Ctx.Provider value={q.data ?? { kind: "loading" }}>
+    <Ctx.Provider key={q.data?.factoryId} value={q.data?.auth ?? { kind: "loading" }}>
       {children}
     </Ctx.Provider>
   );
@@ -97,7 +121,8 @@ export function useSignOut() {
   const qc = useQueryClient();
   return async () => {
     await authFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
-    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
-    qc.setQueryData(["me"], { kind: "signed-out" });
+    await qc.cancelQueries({ queryKey: ["me"] });
+    leaveScope(qc);
+    qc.setQueryData(["me"], { auth: { kind: "signed-out" }, factoryId: "" });
   };
 }

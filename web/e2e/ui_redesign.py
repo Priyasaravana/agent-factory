@@ -145,7 +145,7 @@ def main() -> int:
     api = Api()
     pid = seed(api)
     simple_pages = ["/", "/new", "/new/repository", f"/products/{pid}"]
-    pages = [*simple_pages, "/outcomes", "/workflows", "/skills", "/integrations"]
+    pages = [*simple_pages, "/outcomes", "/workflows", "/skills", "/integrations", "/settings"]
     failures: list[str] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or None)

@@ -433,3 +433,27 @@
   fast-forward only, token through `workspace.token_env`, never in a change's way. Anything that reads a mirror checks the
   signature against a fingerprint given out of band (`continuity.read_mirror`, `scripts/rollback-from-mirror.py`, which
   never imports the factory).
+- Report packs and the compliance pack (ADR-0056): a licensed `report_pack` renders from a change's sealed evidence only
+  after the core verified the seal (`download_change_report`), from a copy, never writing into `artifacts/<change>/`.
+  The compliance pack (`licensed/…/compliance`) states facts read from named evidence files and maps them to controls
+  (evidenced | partial | gap | not covered; absent is never a pass), says "aligned with", never "compliant", and keeps
+  control descriptions in our own words. A new control or framework gets a case in `licensed/tests/test_compliance.py`.
+- Factory scope (plans/ui-redesign.md): every request is about this factory. An `X-Auth-Factory` assertion that isn't
+  this factory's id answers 404 for every `/api` path but the public ones (`identity.out_of_scope`); nginx clears the
+  header from browsers. Admin-only reads are listed in `identity.ADMIN_READS` (`/api/factory-settings`, built on the
+  `settings_view.APPROVED` allowlist: a new config field is hidden until added, credentials are a status only). The UI
+  hashes every query key with the scope (`web/src/scope.ts`). Tests in `engine/tests/test_factory_scope.py`.
+- Products' telemetry (ADR-0055, `telemetry/egress.py`, `collector.py`, `deploy.py`, `connection.py`, `backends.py`):
+  `Product.telemetry` is `off` (default), `existing` or `bundled`. The app's chart gets only `OTEL_*` env; egress
+  objects are the engine's (one adapter per mechanism, labelled with the factory id and a spec hash) and a chart that
+  renders any is still refused by `widening`. `telemetry_deploy.prepare` fails closed before anything is installed;
+  `telemetry_deploy.check` reads back by owner after the release (`egress.classify`: ours drifted → re-applied and
+  failed; this release's widening → removed and failed; anything else widening → held as `foreign_egress`, **never
+  changed or deleted**), then runs the live enforcement probe (`egress.cases` / `judge_enforcement`) and writes
+  `artifacts/<change>/telemetry-egress.json`. `app_network.after_release` uses the same owner test. Cluster images are
+  `telemetry.collector_image` / `probe_image`, digest-pinned or unset (`scripts/pin-images.py`). Readback from a
+  backend only through an adapter that declares isolation (`tenant-credential` | `dedicated`), selecting by factory and
+  product id, never `service.name`; test records never count as real data. A new adapter gets its cases in
+  `tests/test_telemetry_egress.py`; tenancy in `tests/test_telemetry_tenancy.py`. Request series (O5): the watch reads
+  the pack's `http_server_request_duration_seconds_count` and falls back to `http_requests_total`
+  (`operate.request_series`).

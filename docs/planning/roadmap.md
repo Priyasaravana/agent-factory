@@ -660,6 +660,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 **Phase C. Open core seam (by 2026-12-04)** · code split **confirmed by Saravana 2026-11-26**: one repo with
 `licensed/` under a custom commercial licence (not ELv2 or BSL); telemetry (O1–O7, below) after the seam, on its own branch
 ([plans/open-source-release.md](plans/open-source-release.md))
+- **Review (2026-12-02):** Owner-aware cluster read-back and OTLP partial rejections are checked on the branch.
 - `LICENSE` (Apache-2.0 with a directory map), the `licensed/` folder with its own licence, the CI guard, the
   extension entry points, the offline licence key, two signed images (core, enterprise) with SBOMs from one tag.
   🟡 **Built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
@@ -692,8 +693,22 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   fastapi-service 1.3.0 and nextjs-web 1.7.0 on the contract with trace context, the bridge (`TELEMETRY_LOGS_INGEST`)
   and the boundary for logs and spans. The PR #224 review follow-up adds fail-closed exporter diagnostics,
   finite metric labels, post-validation station outcomes and persistent trace parentage. The Mac acceptance
-  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. **Next:** O4 (collector modes and engine-owned
-  egress), O5, O6; then O7 live (Saravana).
+  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. O1–O3 merged
+  2026-11-29 (#224).
+  🟡 **O4–O6 built 2026-12-01 on `feat/phase-c-telemetry-o4-o6`** ([ADR-0055](../adr/0055-telemetry-egress-and-readback.md),
+  proposed; asked for by Saravana 2026-12-01 with the rest of the build): `Product.telemetry` (off | existing |
+  bundled), engine-owned egress adapters (`telemetry/egress.py`: ten mechanisms, API detection, fail-closed plan,
+  labelled and hashed objects), the factory-owned collector chart (`cluster/charts/telemetry-collector`, checked by
+  `collector.chart_problems` in CI `charts`), readback by owner after every release (`app_network.after_release`
+  brought under it: what the factory didn't make is held as `foreign_egress`, never deleted), the live enforcement
+  probe and its evidence (`telemetry-egress.json`); O5: fastapi-service 1.4.0 and nextjs-web 1.8.0 emit
+  `http.server.request.duration` beside the old counter, the watch reads `_count` with a legacy fallback,
+  `GET /api/operations/old-counter`; O6: the Telemetry card on the product page, `GET|PUT /api/products/{id}/telemetry`,
+  hop-by-hop Test connection (`telemetry/connection.py`) with isolation-declaring query adapters
+  (`telemetry/backends.py`), the two-factory test (`tests/test_telemetry_tenancy.py`). **Not built:** the factory's own
+  collector in compose (it exports with `OTEL_*` already), a per-pod token in existing mode (refused by design),
+  `otelcol validate` in CI. **Left for Saravana:** pin the cluster images (`scripts/pin-images.py --resolve --write`),
+  then [verify O4–O6](../upgrading.md#verify-telemetry-o4o6) and O7 live.
 - **Done when:** the core image builds and passes CI without `licensed/`; the enterprise image loads an extension
   with a valid key and refuses it with an invalid one; O7's live validation passes (a log line's trace id matches
   the evidence manifest, Test connection reaches "Verified at destination" and names the backend hop when it fails,
@@ -701,6 +716,8 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   reaches telemetry).
 
 **Phase D. First paid features (by 2026-12-14)**
+- **Integration (2026-12-07):** #237 and #239 merged. Phase D reloads the factory scope after password sign-in.
+- **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
   🟡 **SSO part 1, OIDC, built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
@@ -747,6 +764,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   seal untouched, shows "not sealed" with the reason and offers **Seal the evidence again**. Not built: PKCS#11 (an
   on-premises HSM). Review fixes: the whole evidence update is staged before publication and the returned
   signature is checked; shutdown lets a seal under way finish. **Left:** the live check with a real KMS key (Saravana).
+  🟡 **The compliance pack built 2026-12-01 on `feat/phase-d-compliance-ui`** ([ADR-0056](../adr/0056-compliance-report-pack.md),
+  proposed; built in December, decided by Saravana 2026-12-01, ISO/IEC 27001:2022 Annex A and SOC 2): `licensed/…/compliance`
+  (facts from the sealed folder, 24 controls, "aligned with" only, HTML, JSON and CSV), registered at `report_pack`
+  behind `licence.Live`; core `GET /api/report-packs` and `GET /api/changes/{id}/reports/{pack}` (the seal verified
+  first, the pack reads a copy, nothing written into the evidence). **Left:** the live check on the enterprise image
+  with a `compliance` licence (Saravana).
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the
@@ -763,9 +786,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   and the product page (one "What's next" from the engine, the health card with app and telemetry apart, the release
   and incident timeline, More menu). Engine: `overview.py`, `timeline.py`, `GET /api/products/{id}/overview`,
   `GET /api/estimate`, `HealthView.sign_in` / `summary`. Checks: `web/e2e/ui_redesign.py` in CI `e2e`. **Left:**
-  slices 4–6, the factory scope and two-factory test (after telemetry's factory id), the rehearsal with a seeded
-  incident and a person, the rest of UI-24; questions 2–6 of the plan are built on its proposed answers until
+  the rehearsal with a seeded incident and a person; questions 2–6 of the plan are built on its proposed answers until
   Saravana says otherwise.
+  🟡 **Slices 4–6, the factory scope and UI-24 built 2026-12-01 on `feat/phase-d-compliance-ui`**
+  ([plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 4–6"): Insights against baselines, the admin-only
+  Factory settings API and page, the workflow editor's tabs, the integrations summary, the sign-in page, the static
+  site in `site/`, the server-decided factory scope with its two-factory test, and UI-24's remaining fields.
 - **Done when (paid features):** each works on the enterprise image and is absent from core; safety features stay
   in core.
 - **Done when (the UI, core; its own criterion, since the "absent from core" gate above doesn't apply to it):** every

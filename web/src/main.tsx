@@ -5,9 +5,10 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { ThemeProvider } from "./theme";
+import { scopedHash } from "./scope";
 import "./styles.css";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, queryKeyHashFn: (k) => scopedHash(k) } } });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

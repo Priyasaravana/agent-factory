@@ -185,6 +185,23 @@ class ContinuityConfig(BaseModel):
     mirror: MirrorConfig = MirrorConfig()
 
 
+_PINNED_IMAGE = r"^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$"
+
+
+class TelemetryConfig(BaseModel):
+    """Products' telemetry (plans/telemetry-standards.md O4). The images the engine runs on a product's cluster
+    for it: the bundled collector and the short-lived enforcement probe. Pinned by digest or not set at all
+    (`scripts/pin-images.py --resolve --write` pins them); unset, bundled mode and the live enforcement check
+    refuse with that instruction, never pulling a moving tag."""
+
+    collector_image: str | None = Field(default=None, pattern=_PINNED_IMAGE)
+    probe_image: str | None = Field(default=None, pattern=_PINNED_IMAGE)
+    # the collector chart the engine installs beside a product (factory-owned, never the pack's)
+    collector_chart: str = "cluster/charts/telemetry-collector"
+    # adapters proved live on a cluster of their type (O7); the rest are preview and block production
+    supported_for_production: list[str] = Field(default_factory=list)
+
+
 class OperateConfig(BaseModel):
     """Run and maintain delivered products (roadmap J4): what the factory does on a schedule for
     every live product it built. Nothing here runs in dry-run unless a test asks."""
@@ -648,6 +665,7 @@ class FactoryConfig(BaseModel):
     phases: PhasesConfig = PhasesConfig()
     operate: OperateConfig = OperateConfig()  # run and maintain (J4)
     continuity: ContinuityConfig = ContinuityConfig()  # the factory is not a single point of failure (#236)
+    telemetry: TelemetryConfig = TelemetryConfig()  # products' telemetry (O4)
     retire: RetireConfig = RetireConfig()  # end of life (J5)
     # the packs an admin installed, after reviewing them (ADR-0039 §2, ADR-0041): folders with a
     # pack.yaml, relative to the factory home. `phases.packs` is read as an alias.

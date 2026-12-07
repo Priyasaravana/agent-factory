@@ -27,6 +27,7 @@ import SpendCard from "../components/SpendCard";
 import { useAuth } from "../auth";
 import ReadyFor from "../components/ReadyFor";
 import ReleaseStrategy from "../components/ReleaseStrategy";
+import TelemetrySetup from "../components/TelemetrySetup";
 import Operations from "../components/Operations";
 import { ProductHistory, RetireButton, Retired } from "../components/Retire";
 import { ProductSource } from "../components/RepoSources";
@@ -387,6 +388,9 @@ export default function ProductPage() {
         <ReadyFor productId={product.id} latestStatus={product.latest_status} />
       )}
 
+      {product.target !== "repo" && !product.archived_at && (
+        <TelemetrySetup productId={product.id} canChange={canSteer} />
+      )}
       {advanced && product.target !== "repo" && !product.archived_at && (
         <ReleaseStrategy
           productId={product.id}
