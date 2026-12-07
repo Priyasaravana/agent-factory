@@ -577,7 +577,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 (live where it touches a running product). Dates are targets with buffer before the release.
 
 **Phase A. Close out the journey and harden (by 2026-11-26)**
-- **Review (2026-12-02):** Owner-approved rollback, diagnosis evidence and release mirror recovery were corrected in review.
+- **Review (2026-12-02):** Owner-approved rollback, diagnosis evidence and release mirror recovery were corrected in review. The image job has 45 minutes to complete the runtime tests and scans.
 1. Record the J4/J5 live run: its evidence and findings ([plans/run-and-retire.md](plans/run-and-retire.md),
    "What to write down"), in handoff and the plan.
    ✅ **Written up 2026-11-25** (`outcomes/baselines`): passes, what wasn't proven (J4.6 restart-resume) and findings
