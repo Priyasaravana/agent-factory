@@ -1,6 +1,6 @@
 """Incident response's next rungs (stations-and-teams slice 0, "next") and factory continuity (issue #236): roll back
-to the previous healthy release, prove a code defect, diagnose beside the restore, and the signed release mirror
-that works without the factory."""
+to the previous healthy release, confirm a release regression, diagnose beside the restore, and verify
+a signed release mirror that works without the factory."""
 
 from __future__ import annotations
 
@@ -59,11 +59,11 @@ def _ep(tried, restored_by):
     return ep
 
 
-def test_only_a_rollback_after_a_failed_restart_proves_a_code_defect():
-    assert respond.proven_defect(_ep(["restart", "rollback"], "rollback"))
-    assert respond.classify(_ep(["restart", "rollback"], "rollback")).startswith(respond.CODE_DEFECT)
-    assert not respond.proven_defect(_ep(["rollback"], "rollback")), "no restart tried: suspected only"
-    assert not respond.proven_defect(_ep(["restart"], "restart"))
+def test_only_a_rollback_after_a_failed_restart_confirms_a_release_regression():
+    assert respond.release_regression(_ep(["restart", "rollback"], "rollback"))
+    assert respond.classify(_ep(["restart", "rollback"], "rollback")).startswith(respond.RELEASE_REGRESSION)
+    assert not respond.release_regression(_ep(["rollback"], "rollback")), "no restart tried: suspected only"
+    assert not respond.release_regression(_ep(["restart"], "restart"))
 
 
 # --------------------------------------------------------------- diagnosis --

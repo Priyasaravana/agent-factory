@@ -3,8 +3,8 @@
 It runs **beside** the restore, never on its path: the ladder doesn't wait for it, and a model that is unavailable
 changes nothing about restoring service. The agent sees only a copy of the engine's redacted snapshot file, in a
 folder of its own: no kubeconfig, no route to the cluster, no repository. What it says is a **suggestion**: the
-engine proves a code defect (`respond.proven_defect`), the agent only suspects one, and a suspicion becomes a bug
-suggestion on the product's Next iteration card (a `defect` work item marked suspected), never a change.
+engine confirms a release regression (`respond.release_regression`); the agent can suggest a cause. A suspicion becomes
+a bug suggestion on the product's Next iteration card (a `defect` work item marked suspected), never a change.
 
 The answer is kept beside the snapshot (`incidents/<product>/<incident>-diagnosis.json`) and recorded as an
 operation, `report.incident-diagnosis@1` in shape.

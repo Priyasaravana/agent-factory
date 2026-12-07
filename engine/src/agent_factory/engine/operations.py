@@ -733,12 +733,12 @@ class Operations:
             self._release_change(product).id, EventKind.decision, f"incident {item.id}: {summary}", station=STATION,
             data={"incident": item.id, "restored": timings},
         )  # fmt: skip
-        if rules.proven_defect(ep):
+        if rules.release_regression(ep):
             self._spawn(self._raise_defect(product, item, ep, at))
 
     async def _raise_defect(self, product: Product, item: WorkItem, ep: rules.Episode, at: datetime) -> None:
-        """The engine proved the failed release's code at fault (it failed after a restart and service came back on
-        the previous release): a bug change is raised, linked to the incident. With `upkeep_start: auto` the
+        """The previous release restored service after a restart failed to do so. Raise a bug linked to the incident
+        so the cause within the release can be investigated. With `upkeep_start: auto` the
         factory starts it (validated off production like any change); with `ask` it waits for the owner on the
         Next iteration card."""
         rows = [r for r in self.store.list_operations(product.id, "respond", 50) if r.data.get("incident") == item.id]
@@ -749,12 +749,19 @@ class Operations:
             f"the previous release ({product.release.image if product.release else '?'}). Reproduce the failure with "
             "a test against the snapshot, then fix it."
         )
-        existing = {i.id: i for i in self.store.list_work_items(product.id)}
         defect = ledger.defect_item(product.id, item.id, iteration, at, reason)
-        if defect.id in existing:
-            return  # raised once per incident
+        existing = next((i for i in self.store.list_work_items(product.id) if i.id == defect.id), None)
+        if existing is not None:
+            if existing.severity == defect.severity:
+                return
+            existing.title = defect.title
+            existing.severity = defect.severity
+            existing.detail = defect.detail
+            existing.updated_at = at
+            existing.history.extend(defect.history)
+            defect = existing
         self.store.save_work_items([defect])
-        self._record(product, "respond", True, f"code defect proven: bug item {defect.id} raised", "factory",
+        self._record(product, "respond", True, f"release regression confirmed: bug item {defect.id} raised", "factory",
                      {"incident": item.id, "defect": defect.id})  # fmt: skip
         if self.cfg.upkeep_start != "auto" or defect.status != "open":
             return
@@ -762,7 +769,7 @@ class Operations:
         from agent_factory.models import ChangeKind, ChangeSource
 
         try:
-            await self.m.preflight.gate(product.blueprint, "a proven code defect")
+            await self.m.preflight.gate(product.blueprint, "a confirmed release regression")
             self.m.feedback(product.id, reason, kind=ChangeKind.bug, items=[defect.id],
                             source=ChangeSource.schedule, requested_by="factory")  # fmt: skip
         except FactoryError as exc:

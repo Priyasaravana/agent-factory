@@ -1060,11 +1060,11 @@ def counts(items: list[WorkItem]) -> dict[str, int]:
     return out
 
 
-DEFECT = "defect"  # a code defect the engine proved during an incident (respond.proven_defect)
+DEFECT = "defect"  # a suspected defect or a confirmed release regression
 
 
 def defect_item(product_id: str, incident: str, failed_iteration: int, now: datetime, reason: str) -> WorkItem:
-    """The work item a proven code defect raises (incident response, stations-and-teams slice 0): a bug change
+    """The work item a confirmed release regression raises (incident response, stations-and-teams slice 0): a bug change
     linked to the incident, against the release that failed. One per incident (pure)."""
     fp = fingerprint("issue", "", f"{DEFECT}:{incident}")
     it = WorkItem(
@@ -1072,7 +1072,7 @@ def defect_item(product_id: str, incident: str, failed_iteration: int, now: date
         product_id=product_id,
         kind="issue",
         fingerprint=fp,
-        title=f"Code defect in iteration {failed_iteration}, proven by incident {incident}",
+        title=f"Release regression in iteration {failed_iteration}, confirmed by incident {incident}",
         severity="high",
         category=DEFECT,
         detail=reason,

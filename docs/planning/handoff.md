@@ -7,7 +7,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 - **Review update (2026-12-02):** Incident records identify the failed release and keep diagnosis outside sealed evidence. The signed mirror distinguishes restoration time from delivery time, matches product IDs, and records retirement.
 - **Phase A, the rest of incident response slice 0 and factory continuity (#236), in review on
   `feat/phase-a-recovery-continuity`** (2026-12-01, from main `4f556a9`; [ADR-0057](../adr/0057-factory-continuity.md),
-  proposed). Code map: `respond.py` (`previous_release`, the `rollback` rung, `CODE_DEFECT`, `proven_defect`),
+  proposed). Code map: `respond.py` (`previous_release`, the `rollback` rung, `RELEASE_REGRESSION`, `release_regression`),
   `engine/operations.py` (`previous_release`, `_rollback_compat`, the rollback in `_act`, `_raise_defect`,
   `mirror_soon`), `engine/diagnose.py`, `ledger.defect_item`, `continuity.py` (record, canonical bytes, domain-separated
   signing, `read_mirror`), `engine/mirror.py` (push), `config.ContinuityConfig`, CLI `mirror verify|promote`,

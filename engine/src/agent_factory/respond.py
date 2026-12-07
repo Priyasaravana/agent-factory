@@ -66,7 +66,7 @@ ACTION_TEXT: dict[str, str] = {
 }
 # classification of an incident whose service came back only on the previous release, after a restart didn't
 # hold: the code of the release is proven at fault (the plan's "the engine proves, the agent suggests")
-CODE_DEFECT = "code defect"
+RELEASE_REGRESSION = "release regression"
 
 
 # --------------------------------------------------------------- the mode --
@@ -471,9 +471,9 @@ def classify(ep: Episode) -> str:
 
     Re-applying the recorded release restored it: the live state had drifted (operational). A restart restored
     it: the release itself was unchanged (operational, transient). A rollback restored it after a restart didn't:
-    the release's code is proven at fault (`CODE_DEFECT`)."""
-    if ep.restored_by == "rollback" and "restart" in ep.tried:
-        return f"{CODE_DEFECT}: the release failed after a restart and service came back on the previous release"
+    the incident supports a release regression (`RELEASE_REGRESSION`)."""
+    if release_regression(ep):
+        return f"{RELEASE_REGRESSION}: the release failed after a restart and service came back on the previous release"
     if ep.restored_by == "rollback":
         return "the previous release restored service; the release is suspected, not proven (no restart was tried)"
     if ep.restored_by == "reapply":
@@ -530,6 +530,6 @@ def view(ep: Episode | None) -> Mapping[str, Any]:
     }
 
 
-def proven_defect(ep: Episode) -> bool:
-    """The engine proved the release's code at fault: restored by a rollback after a restart didn't hold. Pure."""
+def release_regression(ep: Episode) -> bool:
+    """The previous release restored service after a restart of the current release failed to do so. Pure."""
     return ep.restored_by == "rollback" and "restart" in ep.tried

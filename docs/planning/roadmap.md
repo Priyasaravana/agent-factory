@@ -603,7 +603,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
    🟡 **The rest of slice 0 built 2026-12-01 on `feat/phase-a-recovery-continuity`** (asked for by Saravana 2026-12-01):
    ladder step 3, **roll back to the previous healthy release** (`respond.previous_release`; automatic only when
    `schema_compat` says the newer change is additive, else proposed to the owner), the healthy record moving back with
-   it; a **proven code defect** (failed after a restart, restored by the rollback) raises a bug item linked to the
+   it; a **confirmed release regression** (failed after a restart, restored by the rollback) raises a bug item linked to the
    incident (`ledger.defect_item`; started as a change only with `operate.upkeep_start: auto`); the **diagnosis agent**
    (`engine/diagnose.py`: one capped read-only call on a copy of the snapshot, beside the restore, never on its path; a
    suspicion is a suggestion, never a change). Tests: `tests/test_recovery.py`, `tests/test_operations.py`. **Left:** the

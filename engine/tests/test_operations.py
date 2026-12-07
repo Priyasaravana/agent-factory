@@ -1023,12 +1023,12 @@ async def test_ready_for_production_once_it_is_watched_and_a_restore_is_proven(m
 
 
 @pytest.mark.parametrize("compat", ["additive", "unsure"])
-async def test_a_release_that_fails_after_a_restart_rolls_back_and_proves_a_code_defect(
+async def test_a_release_that_fails_after_a_restart_rolls_back_and_confirms_a_release_regression(
     make_factory, monkeypatch, compat
 ):
     """Ladder step 3 (stations-and-teams slice 0, next): the newer release crashes, a restart doesn't hold, the
     previous healthy release restores service. The schema change between them is additive, so the factory rolls back
-    by itself; restored there, the code defect is proven and a bug item is raised, linked to the incident."""
+    by itself; restored there, the release regression is confirmed and a bug item is raised, linked to the incident."""
     f, ex, p = await delivered(make_factory, OpsExecutor(heal_on=()))
     _drill_passed(f)
     first = f.store.get_change(p.latest_change_id)
@@ -1046,7 +1046,13 @@ async def test_a_release_that_fails_after_a_restart_rolls_back_and_proves_a_code
     start = datetime.now(UTC) - timedelta(minutes=30)
     await readings(f, p, n=5, start=start, every=FAST)
     assert _ran(f, p) == ["restart"]
+    from agent_factory import evidence, ledger
+
+    suspect = None
     if compat == "unsure":
+        suspect = ledger.defect_item(p.id, _incidents(f, p)[0].id, second.iteration, start, "suspected")
+        suspect.severity = "medium"
+        f.store.save_work_items([suspect])
 
         async def unsure(*_):
             return "unsure"
@@ -1063,15 +1069,16 @@ async def test_a_release_that_fails_after_a_restart_rolls_back_and_proves_a_code
     await readings(f, p, n=4, start=start + timedelta(minutes=10), every=FAST)
     await asyncio.sleep(0.3)  # the defect is raised in the background
     defects = [i for i in f.store.list_work_items(p.id) if i.category == "defect"]
-    assert len(defects) == 1 and defects[0].change_kind == "bug" and "proven" in defects[0].title
+    assert len(defects) == 1 and defects[0].change_kind == "bug" and "confirmed" in defects[0].title
     assert f"iteration {second.iteration} failed in production" in defects[0].detail
     rollback = next(r for r in f.store.list_operations(p.id, "respond", 10) if r.data.get("step") == "rollback")
     assert rollback.data["rolled_back_from"]["change_id"] == second.id
-    from agent_factory import evidence
-
+    if suspect is not None:
+        assert defects[0].id == suspect.id and defects[0].severity == "high"
+        assert defects[0].history[0].note == "suspected"
     seal = evidence.latest_seal(f.store, second.id)
     assert evidence.verify_seal(f.manager.ws.data_dir, second.id, seal).intact
     assert any("agent_call" in row.data for row in f.store.list_operations(p.id, "diagnose", 5))
     restored = f.store.list_operations(p.id, "restored", 5)
     assert restored and restored[0].data.get("by_step") == "rollback"
-    assert restored[0].data["classification"].startswith("code defect")
+    assert restored[0].data["classification"].startswith("release regression")
