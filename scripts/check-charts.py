@@ -152,9 +152,55 @@ def check(chart: Path) -> list[str]:
     return problems
 
 
+COLLECTOR = ROOT / "cluster/charts/telemetry-collector"
+
+
+def check_collector() -> list[str]:
+    """The factory-owned telemetry collector chart (O4): rendered with the engine's own values, it keeps the
+    least-privilege profile (`telemetry.collector.chart_problems`); a tag without a digest fails the render."""
+    import json
+    import tempfile
+
+    from agent_factory.models import TelemetryEgress, TelemetrySettings
+    from agent_factory.telemetry import collector
+
+    t = TelemetrySettings(
+        mode="bundled",
+        endpoint="https://otlp.example.net",
+        credentials_ref="env://OTLP_TOKEN",
+        egress=TelemetryEgress(enforcement="cidr", cidrs=["203.0.113.0/24"]),
+    )
+    image = "otel/opentelemetry-collector-contrib:0.120.0@sha256:" + "a" * 64
+    vals = collector.values(
+        t, image=image, factory_id="f" * 32, product_id="p1", product_release=R, product_port=80,
+        metrics_path="/metrics", ns="app-t",
+    )  # fmt: skip
+    problems: list[str] = []
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
+        json.dump(vals, fh)
+        fh.flush()
+        out = run(["template", f"{R}-telemetry", str(COLLECTOR), "--namespace", "app-t", "-f", fh.name])
+        if out.returncode:
+            return [f"collector: helm template failed: {out.stderr.strip()[-600:]}"]
+        problems += [f"collector: {p}" for p in collector.chart_problems(out.stdout)]
+        lint = run(["lint", str(COLLECTOR), "-f", fh.name])
+        if lint.returncode:
+            problems.append(f"collector: helm lint failed: {lint.stdout.strip()[-600:]}")
+        vals["image"]["reference"] = "otel/opentelemetry-collector-contrib:latest"
+        fh.seek(0)
+        fh.truncate()
+        json.dump(vals, fh)
+        fh.flush()
+        if run(["template", f"{R}-telemetry", str(COLLECTOR), "-f", fh.name]).returncode == 0:
+            problems.append("collector: an image without a digest rendered")
+    return problems
+
+
 def main() -> int:
     charts = [Path(a) for a in sys.argv[1:]] or CHARTS
     problems = [p for chart in charts for p in check(chart)]
+    if not sys.argv[1:]:
+        problems += check_collector()
     for p in problems:
         print(f"FAIL {p}")
     print(f"{'FAILED' if problems else 'ok'}: {len(charts)} chart(s), {len(problems)} problem(s)")

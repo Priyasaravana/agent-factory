@@ -1,10 +1,11 @@
-# Agent Factory: handoff (updated 2026-12-01)
+# Agent Factory: handoff (updated 2026-12-07)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-12-01)
+## Current state (2026-12-07)
 - **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
+- The password form now reloads the authenticated session and factory scope together after sign-in.
 - **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, in review on
   `feat/phase-d-compliance-ui`** (2026-12-01, from main `4f556a9`; [ADR-0056](../adr/0056-compliance-report-pack.md),
   proposed). Code map: `licensed/…/compliance` (`facts`, `CONTROLS`, `judge`, `build`, `html_report`, `csv_report`,
@@ -18,6 +19,20 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   fields kept; the site waits for phase E; Insights' baselines come from `agent-factory baselines` (run it once).
   **Live checks (Saravana):** a `compliance` licence on the enterprise image, then download a report from a delivered
   change's evidence; the person's rehearsal.
+- **Review update (2026-12-02):** Read-back receives the live release name, the OTLP probe preserves the response body, and the sandbox carries the verified cross-spawn patch.
+- **Phase C, telemetry O4–O6, merged in #237** (2026-12-07;
+  [ADR-0055](../adr/0055-telemetry-egress-and-readback.md), proposed). Code map: `telemetry/egress.py` (mechanisms,
+  `plan`, `render`, `classify`, `cases`, `judge_enforcement`), `collector.py` (config, values, `pod_env`,
+  `chart_problems`), `deploy.py` (`prepare` before the release, `check` after it), `connection.py` (Test connection),
+  `backends.py` (query adapters with declared isolation); `providers/helm.py` and `local.py` call them;
+  `app_network.after_release` judges by owner; `cluster/charts/telemetry-collector`; actions `get_telemetry`,
+  `set_telemetry`, `test_telemetry`, `list_old_counter_products`; `web/src/components/TelemetrySetup.tsx`;
+  packs fastapi-service 1.4.0 and nextjs-web 1.8.0 (the `http.server.request.duration` histogram, `podAnnotations`).
+  Tests: `test_telemetry_egress.py`, `test_telemetry_deploy.py`, `test_telemetry_tenancy.py`, `test_app_network.py`
+  (owner test), `test_operate.py` (series fallback). Decisions taken on the plan's proposed answers (flagged in the PR):
+  existing mode refuses a per-pod token; Loki-compatible readback only (Grafana Cloud, a dedicated Loki); the factory's
+  own compose collector not built. Environment note: `test_tools.py` (4) and `test_checks.py::test_snyk_…` fail in the
+  cloud session on main too. **Live check (Saravana):** [verify O4–O6](../upgrading.md#verify-telemetry-o4o6).
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`
