@@ -45,6 +45,7 @@ from agent_factory.providers.base import (
     secret_data,
 )
 from agent_factory.providers.helm_release import HelmRelease
+from agent_factory.telemetry import deploy as telemetry_deploy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -299,9 +300,15 @@ class HelmProvider:
             return StepResult(False, "deployment failed: the chart's pods need more than Pod Security allows", why)
         if note:
             await ctx.emit(EventKind.log, note, data={"pod_security": "baseline"})
+        # telemetry (O4): the plan fails closed before anything is installed; its egress objects and the
+        # bundled collector go in after the base policy, the app's chart gets only the OTEL_* environment
+        tel = await telemetry_deploy.prepare(ctx, k, h, ns, kube)
+        if isinstance(tel, StepResult):
+            return tel
+        kenv = {**kenv, **tel.env}
         # the namespace, then its egress policy and Pod Security level before the release, so no pod runs
         # without them (S-02, S-05)
-        steps: list[str] = [*egress_steps(k, ns, ctx.blueprint.app_egress), label]
+        steps: list[str] = [*egress_steps(k, ns, ctx.blueprint.app_egress), label, *tel.steps]
         if ctx.slot:  # a temporary validation environment: findable by a person and by the sweep
             steps.append(
                 f"{k} label namespace {ns} --overwrite agent-factory.io/validation={shlex.quote(ctx.change.id)} "
@@ -323,6 +330,7 @@ class HelmProvider:
         steps.append(
             f"{h} upgrade --install {slug} {chart} --namespace {ns} "
             + " ".join(f"--set {shlex.quote(x)}" for x in sets)
+            + "".join(f" --set-string {shlex.quote(x)}" for x in tel.sets)
             + " --wait --timeout 5m"
         )
         res = await ctx.cmd(self._kube("; ".join(["set -e", *steps]), kfile), timeout=420, env=kenv)
@@ -330,6 +338,8 @@ class HelmProvider:
             return StepResult(False, "deployment failed", res.output[-2500:])
         if restricted:  # what the namespace really holds, after the release (`local.app_network_after`)
             if refusal := await app_network.after_release(ctx, k, ns, kube):
+                return refusal
+            if refusal := await telemetry_deploy.check(ctx, k, ns, kube, tel):
                 return refusal
         url = self._origin(probe_host)
         smoke = await self._probe(ctx, ctx.blueprint.health_path, probe_host)
