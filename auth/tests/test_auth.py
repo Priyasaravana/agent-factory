@@ -129,6 +129,29 @@ def test_passwords_are_hashed(env):
     assert row.startswith("scrypt$") and ADMIN_PW not in row and verify_password(ADMIN_PW, row)
 
 
+def test_password_cost_is_stored_and_old_hashes_upgrade_at_sign_in(env):
+    """S-14 / ASVS V11.4.2: scrypt at OWASP's N=2^16, r=8, p=2, the cost kept with the hash; a hash made at the old
+    cost still signs in once and is re-hashed at today's."""
+    import hashlib
+    import secrets
+
+    from factory_auth.store import needs_rehash
+
+    _, store = env
+    row = store._db.execute("SELECT pw FROM users WHERE username='admin'").fetchone()[0]
+    assert row.split("$")[1:4] == ["65536", "8", "2"] and not needs_rehash(row)
+    salt = secrets.token_bytes(16)
+    legacy = f"scrypt${salt.hex()}${hashlib.scrypt(ADMIN_PW.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32).hex()}"
+    store._q("UPDATE users SET pw=? WHERE username='admin'", (legacy,))
+    assert needs_rehash(legacy) and store.authenticate("admin", "wrong-password") is None
+    assert store._db.execute("SELECT pw FROM users WHERE username='admin'").fetchone()[0] == legacy
+    assert store.authenticate("admin", ADMIN_PW) is not None
+    upgraded = store._db.execute("SELECT pw FROM users WHERE username='admin'").fetchone()[0]
+    assert upgraded != legacy and not needs_rehash(upgraded) and verify_password(ADMIN_PW, upgraded)
+    # a stored cost nobody here would write (a tampered row) is refused, not computed
+    assert not verify_password(ADMIN_PW, f"scrypt${2**18}$8$1${salt.hex()}$00")
+
+
 def test_concurrent_checks_share_the_connection_safely(tmp_path):
     """The gateway asks /auth/check for every API call, several at once, and the
     server answers from a thread pool on one SQLite connection. Rows used to be

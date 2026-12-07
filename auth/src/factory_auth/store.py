@@ -19,7 +19,14 @@ from typing import Literal
 
 Role = Literal["admin", "member"]
 ROLES: tuple[Role, ...] = ("admin", "member")
-_SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
+# OWASP Password Storage: scrypt N=2^16 (64 MiB), r=8, p=2 is one of its equal-strength settings (S-14). The cost is
+# stored with each hash, so raising it later re-hashes each password at its next sign-in (`authenticate`).
+_SCRYPT = {"n": 2**16, "r": 8, "p": 2, "dklen": 32}
+_LEGACY_SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}  # hashes from before the cost was stored with them
+_SCRYPT_MAXMEM = 2**28  # above 128 * r * n for every accepted setting (n <= 2^17, r <= 8: 128 MiB)
+# A sign-in costs 64 MiB for a moment. The per-username throttle doesn't stop a spray of made-up names, so at most
+# this many hashes run at once; the rest wait their turn instead of adding memory.
+_HASHING = threading.BoundedSemaphore(4)
 MIN_PASSWORD = 10
 
 _SCHEMA = """
@@ -65,17 +72,41 @@ def _sha(v: str) -> str:
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    dk = hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT)
-    return f"scrypt${salt.hex()}${dk.hex()}"
+    with _HASHING:
+        dk = hashlib.scrypt(password.encode(), salt=salt, maxmem=_SCRYPT_MAXMEM, **_SCRYPT)
+    return f"scrypt${_SCRYPT['n']}${_SCRYPT['r']}${_SCRYPT['p']}${salt.hex()}${dk.hex()}"
+
+
+def _params(stored: str) -> tuple[dict[str, int], str, str] | None:
+    parts = stored.split("$")
+    if parts[0] != "scrypt":
+        return None
+    if len(parts) == 3:
+        return dict(_LEGACY_SCRYPT), parts[1], parts[2]
+    if len(parts) == 6 and all(p.isdigit() for p in parts[1:4]):
+        n, r, p = (int(x) for x in parts[1:4])
+        if not (2**14 <= n <= 2**17 and n & (n - 1) == 0 and 1 <= r <= 8 and 1 <= p <= 4):
+            return None  # a cost nobody here wrote: refuse rather than spend unbounded memory
+        return {"n": n, "r": r, "p": p, "dklen": 32}, parts[4], parts[5]
+    return None
 
 
 def verify_password(password: str, stored: str) -> bool:
+    found = _params(stored)
+    if found is None:
+        return False
+    params, salt, digest = found
     try:
-        _, salt, digest = stored.split("$")
-        dk = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), **_SCRYPT)
+        with _HASHING:
+            dk = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), maxmem=_SCRYPT_MAXMEM, **params)
     except ValueError:
         return False
     return hmac.compare_digest(dk.hex(), digest)
+
+
+def needs_rehash(stored: str) -> bool:
+    found = _params(stored)
+    return found is not None and found[0] != _SCRYPT
 
 
 def check_username(username: str) -> None:
@@ -199,6 +230,8 @@ class Store:
         ok = verify_password(password, stored)
         if not row or not local or not ok or row[1]:
             return None
+        if needs_rehash(row[0]):  # an older cost: store it at today's, now that we hold the password
+            self._q("UPDATE users SET pw=? WHERE username=?", (hash_password(password), username))
         return self.get_user(username)
 
     def set_password(self, username: str, password: str, must_change: bool = False) -> None:
