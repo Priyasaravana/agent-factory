@@ -1,6 +1,6 @@
 import { auth, sameOrigin, sessionCookie } from "@/modules/auth";
 import { logger } from "@/modules/logging";
-import { count } from "@/modules/metrics";
+import { count, started } from "@/modules/metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,10 @@ function safeNext(next: unknown): string {
 // Sign in with email and password. The sign-in page posts a form and is redirected (303); a JSON
 // body ({"email", "password"}) gets JSON back. Either way the session is an httpOnly cookie.
 export async function POST(request: Request): Promise<Response> {
+  const since = started();
   const json = (request.headers.get("content-type") ?? "").includes("application/json");
   const reply = (status: number, body: object, location?: string, cookie?: string): Response => {
-    count(ROUTE, status);
+    count(ROUTE, status, request.method, since);
     const headers = new Headers();
     if (cookie) headers.set("set-cookie", cookie);
     if (location && !json) {
