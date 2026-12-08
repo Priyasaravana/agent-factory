@@ -171,6 +171,20 @@ class Policies(BaseModel):
     recover: Policy = Policy(mode="manual")
 
 
+class MirrorConfig(BaseModel):
+    """The read-only Git mirror of the healthy-release record (issue #236, ADR-0057): one signed JSON record per
+    product, pushed after every recorded release and every rollback to a repository the customer controls. Off
+    until a repository is named."""
+
+    repo: str | None = Field(default=None, pattern=r"^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$")
+    branch: str = Field(default="main", pattern=r"^[A-Za-z0-9._/-]{1,100}$")
+    token_ref: str | None = None  # a write token for that repository only, e.g. env://RELEASE_MIRROR_TOKEN
+
+
+class ContinuityConfig(BaseModel):
+    mirror: MirrorConfig = MirrorConfig()
+
+
 _PINNED_IMAGE = r"^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$"
 
 
@@ -650,6 +664,7 @@ class FactoryConfig(BaseModel):
     use_factory_defaults: bool = False
     phases: PhasesConfig = PhasesConfig()
     operate: OperateConfig = OperateConfig()  # run and maintain (J4)
+    continuity: ContinuityConfig = ContinuityConfig()  # the factory is not a single point of failure (#236)
     telemetry: TelemetryConfig = TelemetryConfig()  # products' telemetry (O4)
     retire: RetireConfig = RetireConfig()  # end of life (J5)
     # the packs an admin installed, after reviewing them (ADR-0039 §2, ADR-0041): folders with a

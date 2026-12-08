@@ -577,6 +577,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 (live where it touches a running product). Dates are targets with buffer before the release.
 
 **Phase A. Close out the journey and harden (by 2026-11-26)**
+- **Review (2026-12-02):** Owner-approved rollback, diagnosis evidence and release mirror recovery were corrected in review. The image job has 45 minutes to complete the runtime tests and scans.
 1. Record the J4/J5 live run: its evidence and findings ([plans/run-and-retire.md](plans/run-and-retire.md),
    "What to write down"), in handoff and the plan.
    ✅ **Written up 2026-11-25** (`outcomes/baselines`): passes, what wasn't proven (J4.6 restart-resume) and findings
@@ -599,6 +600,14 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
    proven-defect bug changes. **Live 2026-11-22:** a deleted web pod recovered in about 32 s; the drift re-apply
    did not restore the release (cause being traced: failed steps now keep their command's output); not done.
    Drill gate and 120 s settle kept (decided 2026-11-22).
+   🟡 **The rest of slice 0 built 2026-12-01 on `feat/phase-a-recovery-continuity`** (asked for by Saravana 2026-12-01):
+   ladder step 3, **roll back to the previous healthy release** (`respond.previous_release`; automatic only when
+   `schema_compat` says the newer change is additive, else proposed to the owner), the healthy record moving back with
+   it; a **confirmed release regression** (failed after a restart, restored by the rollback) raises a bug item linked to the
+   incident (`ledger.defect_item`; started as a change only with `operate.upkeep_start: auto`); the **diagnosis agent**
+   (`engine/diagnose.py`: one capped read-only call on a copy of the snapshot, beside the restore, never on its path; a
+   suspicion is a suggestion, never a change). Tests: `tests/test_recovery.py`, `tests/test_operations.py`. **Left:** the
+   live drift re-apply run (Saravana).
 4. **The security groups that slipped:** S-05, S-06, S-07, S-08, S-10, S-11 (backlog entry "Security assessment").
    ✅ **S-08, S-10 and S-11 in review on `security/s08-s10-s11` (2026-11-24, stacked on the roll-up branch):**
    S-08: `.github/workflows/security.yml` (gitleaks over every commit with `.gitleaks.toml` allowing three exact
@@ -620,6 +629,14 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
    lockfiles, the web group, `ossf/scorecard-action` 2.6.0; engine pydantic taken to 2.14.4 to match auth). History
    scan ([../security/history-scan-2026-11-24.md](../security/history-scan-2026-11-24.md)): 421 commits on every
    branch, 7 findings, all test values or comments; nothing to rotate. A secret scan on every push is left to S-08.
+6. **Factory continuity, issue #236** (added 2026-12-01 at Saravana's request, with the mirror built now):
+   🟡 **Built 2026-12-01 on `feat/phase-a-recovery-continuity`** ([ADR-0057](../adr/0057-factory-continuity.md),
+   proposed): the single-instance warning (`make up`, `agent-factory continuity`), the runbook
+   [../recovery.md](../recovery.md) (backups off the host, failover, failback), the **signed healthy-release mirror**
+   (`continuity.mirror`: one record per product pushed to a repository you control after every release and rollback,
+   `engine/mirror.py`), `scripts/rollback-from-mirror.py` (roll back without the factory), `agent-factory mirror
+   verify|promote`, and `scripts/site-loss-drill.sh` with RTO/RPO recorded by `factory-drill`. **Left:** the site-loss
+   drill with failover and failback on a second machine (Saravana), which closes #236.
 - **Done when:** an injected drift and a crash each restore in under 5 minutes with no development cycle, live;
   the six security findings are closed; the baselines are recorded.
 
@@ -699,7 +716,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   reaches telemetry).
 
 **Phase D. First paid features (by 2026-12-14)**
-- **Integration (2026-12-07):** #237 merged. Phase D reloads the factory scope after password sign-in.
+- **Integration (2026-12-07):** #237 and #239 merged. Phase D reloads the factory scope after password sign-in.
 - **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
@@ -904,6 +921,9 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
+- **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory
+  reading the mirror and the backup stream, promoted by a person, never two writers) and recovery to a second cloud
+  (backups and the mirror replicated to another provider). Placement is Saravana's call.
 - **The factory beside a company's estate** (added 2026-11-27, research only, kept for reference): environments
   (dev/test/stage/prod with different tools each), short-lived minted credentials, stations owned by teams or an
   accountable person, product visibility by team, audit and encryption, and the factory never a single point of failure,
