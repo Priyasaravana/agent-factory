@@ -5,7 +5,7 @@ Reads one record from the healthy-release mirror, checks its signature against a
 taken from the mirror alone), checks Helm's own history, then asks before `helm rollback`. Python's standard library,
 `ssh-keygen` and `helm` only: it never imports the factory and runs with the kubeconfig you already have.
 
-    scripts/rollback-from-mirror.py <mirror>/releases/<product>.json --fingerprint SHA256:... [--key-file allowed_signers]
+    scripts/rollback-from-mirror.py <mirror>/releases/<product>.json --fingerprint SHA256:...
                                      [--previous] [--yes] [--kube-context NAME]
 
 --previous   roll back to the release before the healthy one (the record names both)
