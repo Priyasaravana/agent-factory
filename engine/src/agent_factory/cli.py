@@ -86,10 +86,22 @@ def main() -> None:
         help="record this install's factory restore drill (incident response runs automatically only once one passed)",
     )
     fd.add_argument("result", choices=["passed", "failed", "show"])
+    fd.add_argument("--rto-minutes", type=float, default=None, help="site-loss drill: minutes to a running factory")
+    fd.add_argument("--rpo-minutes", type=float, default=None, help="site-loss drill: minutes of data lost")
     fd.add_argument("--by", default="", help="who ran the drill")
     fd.add_argument(
         "--note", default="", help="where it was restored to and what was verified (at least 20 characters)"
     )
+    mi = sub.add_parser(
+        "mirror",
+        help="the healthy-release mirror (issue #236): verify a checkout, or promote this factory from it after a "
+        "site loss",
+    )
+    mi.add_argument("action", choices=["verify", "promote"])
+    mi.add_argument("folder", help="a checkout of the mirror repository")
+    mi.add_argument("--fingerprint", required=True, help="the old factory's evidence key fingerprint (SHA256:…)")
+    mi.add_argument("--confirm", action="store_true", help="promote: yes, take the mirror's newer records")
+    sub.add_parser("continuity", help="single-instance warning and recovery status (backups, mirror, drill)")
     bl = sub.add_parser(
         "baselines",
         help="the G0 baselines from this install's store, as docs/outcomes.md's section (make baselines)",
@@ -152,7 +164,11 @@ def main() -> None:
     elif args.cmd == "baselines":
         _baselines(args.days, args.install, args.version, args.into)
     elif args.cmd == "factory-drill":
-        _factory_drill(args.result, args.by, args.note)
+        _factory_drill(args.result, args.by, args.note, args.rto_minutes, args.rpo_minutes)
+    elif args.cmd == "mirror":
+        _mirror(args.action, args.folder, args.fingerprint, args.confirm)
+    elif args.cmd == "continuity":
+        _continuity()
     elif args.cmd == "evidence-key":
         _evidence_key(args.action, args.confirm)
     elif args.cmd == "edition":
@@ -185,7 +201,9 @@ def _baselines(days: int, install: str, version: str, into: str) -> None:
     sys.stdout.write(baselines.write_into(sys.stdin.read(), text) if into == "-" else text)
 
 
-def _factory_drill(result: str, by: str, note: str) -> None:
+def _factory_drill(
+    result: str, by: str, note: str, rto_minutes: float | None = None, rpo_minutes: float | None = None
+) -> None:
     """Record the factory restore drill (stations-and-teams plan, "Factory continuity"): the factory restored
     to a separate host or folder, its evidence manifests verified and its records matched with the live
     releases. `operate.respond: auto` takes effect only once one has passed; re-run it after an upgrade that
@@ -205,9 +223,92 @@ def _factory_drill(result: str, by: str, note: str) -> None:
         return
     if not by.strip() or len(note.strip()) < 20:  # noqa: PLR2004 - a note a reader can check
         sys.exit("say who ran it (--by) and what was restored and verified (--note, at least 20 characters)")
-    entry = {"passed": result == "passed", "at": datetime.now(UTC).isoformat(), "by": by.strip(), "note": note.strip()}
+    entry: dict[str, object] = {
+        "passed": result == "passed",
+        "at": datetime.now(UTC).isoformat(),
+        "by": by.strip(),
+        "note": note.strip(),
+    }
+    if rto_minutes is not None or rpo_minutes is not None:  # a site-loss drill (issue #236) measures both
+        entry.update(rto_minutes=rto_minutes, rpo_minutes=rpo_minutes)
     store.set_meta(DRILL_PASSED, json.dumps(entry))
     print(json.dumps(entry))
+
+
+def _store() -> tuple[Path, object]:
+    from agent_factory.config import load_factory_config
+    from agent_factory.settings import Settings
+    from agent_factory.state import SqliteStateStore
+
+    s = Settings()
+    data_dir = Path(s.data_dir or load_factory_config(s).factory.data_dir)
+    return data_dir, SqliteStateStore(data_dir / "factory.db")
+
+
+def _mirror(action: str, folder: str, fingerprint: str, confirm: bool) -> None:
+    """Verify a mirror checkout against a fingerprint given out of band, or promote this (restored or new) factory
+    from it: a product whose mirror record is newer than its own takes the mirror's healthy release, and incident
+    response asks before acting on it until a reading matches it with the live one."""
+    from agent_factory import continuity
+    from agent_factory.engine.operations import RECONCILE
+    from agent_factory.telemetry import FACTORY_ID_META
+
+    docs, refused = continuity.read_mirror(folder, fingerprint)
+    for r in refused:
+        print(f"refused  {r}")
+    if action == "verify" or not docs:
+        print(f"{len(docs)} record(s) verify" + ("" if docs else "; nothing to promote"))
+        sys.exit(1 if refused or not docs else 0)
+    if refused:
+        sys.exit(1)
+    _, store = _store()
+    own = store.get_meta(FACTORY_ID_META)  # type: ignore[attr-defined]
+    if any(doc["factory_id"] != own for doc in docs):
+        sys.exit("refused: the mirror belongs to a different factory; restore its backup first")
+    by_id = {p.id: p for p in store.list_products()}  # type: ignore[attr-defined]
+    changed: list[str] = []
+    for doc in docs:
+        slug = doc["product"]["slug"]
+        if doc.get("retired"):
+            print(f"skip     {slug}: the mirror records this product as retired")
+            continue
+        p = by_id.get(doc["product"]["id"])
+        if p is None or p.slug != slug:
+            print(f"skip     {slug}: no matching product in this factory (restore its backup first)")
+            continue
+        if p.retirement is not None or p.archived_at:
+            print(f"skip     {slug}: the product is archived or retired in this factory")
+            continue
+        rel = continuity.as_release(doc)
+        if p.release is not None and (p.release.restored_at or p.release.at) >= (rel.restored_at or rel.at):
+            print(f"keep     {slug}: this factory's record is as new (iteration {p.release.iteration})")
+            continue
+        print(f"{'take' if confirm else 'would take'}  {slug}: iteration {rel.iteration}, revision {rel.revision}")
+        if confirm:
+            p.release = rel
+            store.save_product(p)  # type: ignore[attr-defined]
+            changed.append(p.id)
+    if confirm and changed:
+        pending = set(json.loads(store.get_meta(RECONCILE) or "[]")) | set(changed)  # type: ignore[attr-defined]
+        store.set_meta(RECONCILE, json.dumps(sorted(pending)))  # type: ignore[attr-defined]
+    if not confirm:
+        print("dry run: add --confirm to take them")
+
+
+def _continuity() -> None:
+    """The single-instance warning and what keeps this install recoverable (issue #236)."""
+    from agent_factory import continuity
+    from agent_factory.config import load_factory_config
+    from agent_factory.engine.operations import DRILL_PASSED
+    from agent_factory.settings import Settings
+
+    data_dir, store = _store()
+    cfg = load_factory_config(Settings())
+    print("WARNING: " + continuity.WARNING)
+    backups = sorted(Path("backups").glob("agent-factory-*")) if Path("backups").is_dir() else []
+    print(f"backups here: {len(backups)}" + (f", newest {backups[-1].name}" if backups else " (run make backup)"))
+    print(f"release mirror: {cfg.continuity.mirror.repo or 'not configured (continuity.mirror.repo)'}")
+    print(f"factory restore drill: {store.get_meta(DRILL_PASSED) or 'never recorded'}")  # type: ignore[attr-defined]
 
 
 def _evidence_key(action: str, confirm: bool) -> None:

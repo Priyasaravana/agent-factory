@@ -16,6 +16,21 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   ([plans/saas-design.md](plans/saas-design.md), design only); `scripts/release-rehearsal.sh`.
   Helm lint and render passed. **Saravana:** the name and trademark check, the lawyer's review of the licences, the rehearsal from the public images (`scripts/release-rehearsal.sh TAG=…`), then
   tag and sign v0.1.0.
+- **Review update (2026-12-02):** Incident records identify the failed release and keep diagnosis outside sealed evidence. The signed mirror distinguishes restoration time from delivery time, matches product IDs, and records retirement.
+- The image job has 45 minutes after CI cancelled the critical scan at the old 30-minute limit.
+- Incident attribution now records a release regression and leaves the root cause open for investigation.
+- **Phase A, the rest of incident response slice 0 and factory continuity, merged in #240** (2026-12-08; [ADR-0057](../adr/0057-factory-continuity.md),
+  proposed). Code map: `respond.py` (`previous_release`, the `rollback` rung, `RELEASE_REGRESSION`, `release_regression`),
+  `engine/operations.py` (`previous_release`, `_rollback_compat`, the rollback in `_act`, `_raise_defect`,
+  `mirror_soon`), `engine/diagnose.py`, `ledger.defect_item`, `continuity.py` (record, canonical bytes, domain-separated
+  signing, `read_mirror`), `engine/mirror.py` (push), `config.ContinuityConfig`, CLI `mirror verify|promote`,
+  `continuity`, `factory-drill --rto-minutes --rpo-minutes`; `scripts/rollback-from-mirror.py`,
+  `scripts/site-loss-drill.sh`, `make site-loss-drill`, [docs/recovery.md](../recovery.md). Tests:
+  `tests/test_recovery.py`, `tests/test_operations.py` (the rollback end to end). Decisions on proposals (flagged in
+  the PR): a proven defect starts a bug change only with `upkeep_start: auto`; the diagnosis uses the judgement model,
+  four turns. **Live checks (Saravana):** a mirror repository, then the site-loss drill (failover and failback) to close
+  #236.
+## Current state (2026-12-07)
 - **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
 - The password form now reloads the authenticated session and factory scope together after sign-in.
 - **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, merged in #239** (2026-12-07; [ADR-0056](../adr/0056-compliance-report-pack.md),

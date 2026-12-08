@@ -11260,7 +11260,9 @@
               "owner",
               "respond",
               "restored",
-              "resolved"
+              "resolved",
+              "diagnose",
+              "mirror"
             ],
             "title": "Kind"
           },
@@ -13304,6 +13306,18 @@
             "type": "string",
             "format": "date-time",
             "title": "At"
+          },
+          "restored_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored At"
           }
         },
         "type": "object",

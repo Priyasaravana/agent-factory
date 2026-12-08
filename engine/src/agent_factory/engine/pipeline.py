@@ -2431,6 +2431,7 @@ class ChangeManager:
             station=sid,
             data={"release": rel.model_dump(mode="json")},
         )
+        self.operations.mirror_soon(product, f"iteration {rel.iteration} delivered")  # issue #236
         return None
 
     async def settle_production(self, change: Change, product: Product) -> None:
