@@ -130,7 +130,7 @@ try the UI, gates, fix loops and resume without spending any model usage.
 See [docs/runbook.md](docs/runbook.md) for the first live run and troubleshooting.
 
 ### Other ways to install
-- **Kubernetes:** the Helm chart in `deploy/helm/agent-factory`, from the signed release images:
+- **Kubernetes practice-mode preview:** the Helm chart in `deploy/helm/agent-factory`, from the signed release images:
   [docs/install-helm.md](docs/install-helm.md).
 - **Recovery:** the factory is a single instance; read [docs/upgrading.md](docs/upgrading.md) (backup, restore and
   rollback) before you rely on it.

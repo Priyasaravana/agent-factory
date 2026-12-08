@@ -2,8 +2,8 @@
 
 The compose install (`make up`) runs everything on one machine. The Helm chart in `deploy/helm/agent-factory` runs the
 same images on a cluster: the engine with its Docker-in-Docker sidecar (builds, start checks, agent sandboxes), the
-auth service and the web gateway. Products still deploy to the cluster you name in the factory's config (the `helm`
-deploy target), never into the factory's own pod.
+auth service and the web gateway. This chart is a practice-mode preview. Use the Compose installation for live
+workloads.
 
 ## What you need
 - Kubernetes 1.29+ (the Docker sidecar is a native sidecar), a storage class for three volumes, and an ingress
@@ -38,7 +38,7 @@ agent-factory …` or a volume snapshot) and read [upgrading.md](upgrading.md): 
 replica, replaced, never scaled).
 
 ## Limits in v0.1.0
-- The chart uses a Docker sidecar. Before running live workloads, verify that the cluster blocks traffic from its
-  build and sandbox containers to factory services. The Compose firewall is specific to the Compose network.
+- The chart refuses live mode. It needs a verified isolation boundary between the Docker sidecar's build and
+  sandbox containers and the factory services before it can run live workloads.
 - One install per namespace (the Services are named `factory`, `auth` and `web`).
 - The local kind cluster isn't available here: products deploy to a cluster target (`environments` in the config).

@@ -17,7 +17,7 @@ secrets:
   factory: ""
   # mounted at /run/secrets in auth: agent_factory_licence, auth_oidc_client_secret, saml_idp_metadata.xml
   auth: ""
-# Plain environment for the engine (non-secret): e.g. FACTORY_MODE: live, ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic
+# Non-secret engine environment variables. This chart runs the factory in practice mode.
 factoryEnv: {}
 
 auth:

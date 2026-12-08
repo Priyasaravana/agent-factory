@@ -1,3 +1,8 @@
+{{- range $key, $value := .Values.factoryEnv }}
+{{- if and (eq (upper $key) "FACTORY_MODE") (ne (toString $value) "dry-run") }}
+{{- fail "the Helm chart allows FACTORY_MODE=dry-run only until Docker-sidecar isolation is verified" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -74,10 +79,13 @@ spec:
             - {name: AUTH_MODE, value: gateway}
             - {name: GATEWAY_PROOF_FILE, value: /run/gateway-proof/secret}
             - {name: AGENT_SANDBOX, value: container}
+            - {name: FACTORY_MODE, value: dry-run}
             - {name: FACTORY_CONFIG_LOCAL, value: /etc/agent-factory/config.local.yaml}
             - {name: AGENT_FACTORY_EVIDENCE_SIGNER, value: local}
             {{- range $k, $v := .Values.factoryEnv }}
+            {{- if ne (upper $k) "FACTORY_MODE" }}
             - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
             {{- end }}
           securityContext:
             runAsUser: 10001

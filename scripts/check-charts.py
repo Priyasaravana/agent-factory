@@ -200,6 +200,9 @@ def check_factory_chart() -> list[str]:
     tag_only = run([*args, "--set", "images.factory=ghcr.io/acme/agent-factory:v0.1.0", *[a for s in sets[1:] for a in ("--set", s)]])
     if tag_only.returncode == 0:
         problems.append("factory chart: an image without a digest rendered")
+    live = run([*args, *[a for s in sets for a in ("--set", s)], "--set", "factoryEnv.factory_mode=live"])
+    if live.returncode == 0 or "FACTORY_MODE=dry-run only" not in live.stderr:
+        problems.append("factory chart: live mode must be refused until sidecar isolation is verified")
     lint = run(["lint", str(FACTORY_CHART), *[a for s in sets for a in ("--set", s)]])
     if lint.returncode:
         problems.append(f"factory chart: helm lint failed: {lint.stdout.strip()[-600:]}")
