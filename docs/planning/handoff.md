@@ -1,14 +1,25 @@
-# Agent Factory: handoff (updated 2026-12-07)
+# Agent Factory: handoff (updated 2026-12-08)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-12-01)
+## Current state (2026-12-08)
+- **Review update (2026-12-02):** Helm gives each service group access to its Secret mounts. The release rehearsal uses the verified published digests and the factory runtime user.
+- The Helm preview accepts practice mode. Live mode needs a verified isolation boundary for the Docker sidecar.
+- **Phase E, release readiness, on `feat/phase-e-release-readiness`** (2026-12-02; proposals flagged in the PR).
+  Built: the Helm chart `deploy/helm/agent-factory` (factory with Docker as a native sidecar and `factory-init` as an
+  init container, auth, web, Ingress, NetworkPolicy, digests required; `check-charts.py` `check_factory_chart`),
+  nginx upstreams moved to `web/upstreams.conf` (the chart writes the cluster's names), the web image built, pushed
+  and signed by `release.yml`, [install-helm.md](../install-helm.md); the licence audit (`scripts/third-party.py`,
+  `THIRD_PARTY.md`, CI job `release-hygiene` with `--check` and the DCO check `scripts/dco-check.py`);
+  CONTRIBUTING, SECURITY, CODE_OF_CONDUCT; the README led by the vision; the SaaS design
+  ([plans/saas-design.md](plans/saas-design.md), design only); `scripts/release-rehearsal.sh`.
+  Helm lint and render passed. **Saravana:** the name and trademark check, the lawyer's review of the licences, the rehearsal from the public images (`scripts/release-rehearsal.sh TAG=…`), then
+  tag and sign v0.1.0.
 - **Review update (2026-12-02):** Incident records identify the failed release and keep diagnosis outside sealed evidence. The signed mirror distinguishes restoration time from delivery time, matches product IDs, and records retirement.
 - The image job has 45 minutes after CI cancelled the critical scan at the old 30-minute limit.
 - Incident attribution now records a release regression and leaves the root cause open for investigation.
-- **Phase A, the rest of incident response slice 0 and factory continuity (#236), in review on
-  `feat/phase-a-recovery-continuity`** (2026-12-01, from main `4f556a9`; [ADR-0057](../adr/0057-factory-continuity.md),
+- **Phase A, the rest of incident response slice 0 and factory continuity, merged in #240** (2026-12-08; [ADR-0057](../adr/0057-factory-continuity.md),
   proposed). Code map: `respond.py` (`previous_release`, the `rollback` rung, `RELEASE_REGRESSION`, `release_regression`),
   `engine/operations.py` (`previous_release`, `_rollback_compat`, the rollback in `_act`, `_raise_defect`,
   `mirror_soon`), `engine/diagnose.py`, `ledger.defect_item`, `continuity.py` (record, canonical bytes, domain-separated

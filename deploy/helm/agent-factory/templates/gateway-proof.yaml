@@ -1,0 +1,12 @@
+# The gateway proof (S-01): one secret nginx adds to every request it passes to the engine; the engine answers
+# nothing without it. Made once at install and kept across upgrades (lookup); never shown in values.
+{{- $proof := include "af.proof" . }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agent-factory-gateway-proof
+  labels: {{- include "af.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  secret: {{ $proof | quote }}
+  proof.conf: {{ printf "set $gateway_proof \"%s\";\n" $proof | quote }}

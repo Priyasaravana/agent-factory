@@ -57,6 +57,28 @@ jobs:
         with: {node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json}
       - run: cd web && npm ci && npm run gen:api && git diff --exit-code src/api/schema.d.ts && npm run build
 
+  # phase E: every dependency's licence stated and allowed (THIRD_PARTY.md kept in step), and on a pull request every
+  # commit signed off under the Developer Certificate of Origin (CONTRIBUTING.md)
+  release-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: {node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: (cd engine && uv sync --python 3.12 --frozen) && (cd auth && uv sync --python 3.12 --frozen) && (cd web && npm ci)
+      - name: licences stated and allowed
+        run: python3 scripts/third-party.py --check
+      - name: THIRD_PARTY.md is up to date
+        run: python3 scripts/third-party.py > /tmp/third.md && diff -u THIRD_PARTY.md /tmp/third.md
+      - name: every commit is signed off (DCO)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/dco-check.py "$BASE" "$HEAD"
+
   golden-path:
     runs-on: ubuntu-latest
     steps:
