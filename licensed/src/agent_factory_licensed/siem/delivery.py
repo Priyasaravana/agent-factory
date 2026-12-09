@@ -47,6 +47,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -129,6 +130,7 @@ class HttpsTransport:
             raise ValueError(f"unknown SIEM format '{fmt}': {', '.join(FORMATS)}")
         self.url, self.fmt, self._token = url, fmt, token
         self.name = f"{parts.scheme}://{parts.hostname}{f':{parts.port}' if parts.port else ''}{parts.path}"
+        self.channel = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agent-factory-siem:{self.name}"))
         if opener is None:
             built = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=_tls(ca_file)))
             self._open: Callable[[urllib.request.Request, float], Any] = lambda req, t: built.open(req, timeout=t)
@@ -145,6 +147,10 @@ class HttpsTransport:
         headers = {"Content-Type": "application/x-ndjson" if self.fmt == "ndjson" else "application/json"}
         if self._token:
             headers["Authorization"] = f"Splunk {self._token}" if self.fmt == "splunk-hec" else f"Bearer {self._token}"
+        if self.fmt == "splunk-hec":
+            # Splunk refuses a batch without a channel when indexer acknowledgement is on ("Data channel is missing",
+            # code 10; found by the Vector stand-in). One stable channel per destination, harmless when it's off.
+            headers["X-Splunk-Request-Channel"] = self.channel
         req = urllib.request.Request(self.url, data=self.body(lines), headers=headers, method="POST")  # noqa: S310
         try:
             with self._open(req, TIMEOUT_S) as resp:
