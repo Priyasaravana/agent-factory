@@ -104,6 +104,14 @@ def main() -> None:
     )
     ek.add_argument("action", choices=["show", "rotate"])
     ek.add_argument("--confirm", action="store_true", help="rotate: yes, make a new key (the old one stays trusted)")
+    ky = sub.add_parser(
+        "keys",
+        help="the keys that encrypt data at rest (ADR-0055): status, rotate, a recovery key, recover",
+    )
+    ky.add_argument("action", choices=["status", "rotate", "recovery-init", "recover"])
+    ky.add_argument("--confirm", action="store_true", help="rotate: yes, add a new key version")
+    ky.add_argument("--out", default="", help="recovery-init: write the private recovery key to this new file (0600)")
+    ky.add_argument("--key-file", default="", help="recover: the private recovery key")
     ed = sub.add_parser("edition", help="core or enterprise, the licence and the extensions it loads (ADR-0051)")
     ed.add_argument("--require", choices=["core", "enterprise"], help="exit 1 unless this edition is running")
     cf = sub.add_parser("config", help="the factory config and this install's local override")
@@ -155,6 +163,8 @@ def main() -> None:
         _factory_drill(args.result, args.by, args.note)
     elif args.cmd == "evidence-key":
         _evidence_key(args.action, args.confirm)
+    elif args.cmd == "keys":
+        _keys(args.action, args.confirm, args.out, args.key_file)
     elif args.cmd == "edition":
         _edition(args.require)
     elif args.cmd == "config":
@@ -246,6 +256,68 @@ def _evidence_key(action: str, confirm: bool) -> None:
     others = signer.retired() if isinstance(signer, signing.LocalSigner) else sorted(signer.trusted() - {blob})
     for fp in (signing.fingerprint(b) for b in others):
         print(f"retired, still trusted: {fp}")
+
+
+def _keys(action: str, confirm: bool, out: str, key_file: str) -> None:
+    """The keys that encrypt data at rest (ADR-0055). `recovery-init` makes the offline recovery key pair: the
+    private half goes to a new file for its holders (move it off this host), the public half is printed for
+    AGENT_FACTORY_RECOVERY_PUBLIC_KEY. `recover` writes back escrowed KEK versions that are missing."""
+    import os
+
+    from agent_factory import envelope, recovery, telemetry
+    from agent_factory.config import load_factory_config
+    from agent_factory.settings import Settings
+    from agent_factory.state import SqliteStateStore
+
+    if action == "recovery-init":
+        if not out:
+            sys.exit("recovery-init needs --out FILE for the private key (a new file; move it offline after)")
+        key = recovery.RecoveryKey.generate()
+        try:
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            sys.exit(f"{out} exists: never overwrite a recovery key")
+        with os.fdopen(fd, "w") as fh:
+            fh.write(key.text() + "\n")
+        print(key.public().text())
+        return
+    s = Settings()
+    data_dir = Path(s.data_dir or load_factory_config(s).factory.data_dir)
+    factory = telemetry.factory_id(SqliteStateStore(data_dir / "factory.db"))
+    try:
+        keyring = envelope.keyring_for(data_dir, factory)
+    except (envelope.EnvelopeError, OSError) as exc:
+        sys.exit(f"the keyring can't be set up: {exc}")
+    if not isinstance(keyring, envelope.LocalKeyring):
+        sys.exit(f"keys are held in {keyring.kind}: rotate and recover them there (ADR-0055)")
+    if action == "rotate":
+        if not confirm:
+            sys.exit("rotating adds a new key version (old ones stay until re-wrapped). Re-run with --confirm.")
+        old, new = keyring.rotate()
+        print(json.dumps({"previous": old, "current": new}))
+    elif action == "recover":
+        if not key_file:
+            sys.exit("recover needs --key-file with the private recovery key")
+        try:
+            restored = recovery.restore(keyring.dir, factory, recovery.RecoveryKey.parse(Path(key_file).read_text()))
+        except (envelope.EnvelopeError, OSError, ValueError) as exc:
+            sys.exit(f"recovery failed: {exc}")
+        print(json.dumps({"restored": restored}))
+    else:
+        versions = keyring.versions()
+        escrowed = sorted(int(p.stem[1:]) for p in keyring.dir.glob("v*.recovery") if p.stem[1:].isdigit())
+        print(
+            json.dumps(
+                {
+                    "factory": factory,
+                    "keyring": "local",
+                    "current": f"local:{versions[-1]}" if versions else None,
+                    "versions": versions,
+                    "escrowed": escrowed,
+                    "recovery_key_set": bool(os.environ.get(recovery.PUBLIC_ENV)),
+                }
+            )
+        )
 
 
 def _edition(require: str | None) -> None:

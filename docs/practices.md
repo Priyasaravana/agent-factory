@@ -111,7 +111,7 @@ Readiness signals only (21 + secret scan), pinned by `tests/test_pillars.py`. Tr
 
 | Pillar | State | Notes |
 |---|---|---|
-| Security | ✅ | secret refs + redaction, auth + audit, access rules, sandbox + egress allowlist, no root, threat model, model gateway with a virtual key per call (ADR-0036, optional), capability grants per station (ADR-0039) |
+| Security | ✅ | secret refs + redaction, auth + audit, access rules, sandbox + egress allowlist, no root, threat model, model gateway with a virtual key per call (ADR-0036, optional), capability grants per station (ADR-0039), envelope encryption with one key per factory, an offline post-quantum recovery key and a written cryptography standard and inventory (ADR-0055) |
 | Reliability | 🟡 | `make backup` / `restore` / `upgrade`, loop and usage limits, SQLite reads under the lock · ✅ failure classes with retries and backoff, time limits in agent time (ADR-0043) · ⬜ single node, no HA, Postgres deferred |
 | Performance & scalability | ⬜ | no measured capacity · parallel tasks (DAG) later |
 | Operability & observability | 🟡 | event log, per-call records, transcripts, Outcomes, runbook · ⬜ OpenTelemetry GenAI export |

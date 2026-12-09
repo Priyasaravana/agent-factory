@@ -3,7 +3,20 @@
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-29)
+## Current state (2026-12-07)
+- **Encryption at rest and the cryptography standard, in review on `security/envelope-encryption`** (from main
+  `4f556a9`; [ADR-0055](../adr/0055-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
+  `encrypt`, `decrypt`, `rewrap`, `key_id`, `LocalKeyring` with `rotate`/`retire`, `TransitKeyring`, `keyring_for`,
+  `AGENT_FACTORY_KEYRING`), `recovery.py` (`RecoveryKey`, `RecoveryPublic`, `seal`, `open_sealed`, `restore`,
+  `AGENT_FACTORY_RECOVERY_PUBLIC_KEY`), `cli keys status|rotate|recovery-init|recover`; auth `store.py` (scrypt cost in
+  each hash, `needs_rehash`, re-hash at sign-in). Docs: `docs/security/cryptography-standard.md` (rules, approved
+  algorithms and encodings, key lifecycle, tenant separation, inventory with quantum status), the `security-pillar`
+  skill's "Cryptography and encoding". Nothing is sealed with it yet: the consumers are the next slice (roadmap
+  backlog). **Live check (Saravana):** `agent-factory keys recovery-init --out <file on a USB key>`, set the public
+  half, `keys rotate --confirm`, see `v2.recovery`; optionally `AGENT_FACTORY_KEYRING=transit:factory-kek` against
+  OpenBao with `bao secrets enable transit && bao write -f transit/keys/factory-kek derived=true`.
+
+## Earlier state (2026-11-29)
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`
