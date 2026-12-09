@@ -1,0 +1,9 @@
+apiVersion: v2
+name: agent-factory
+description: >-
+  Agent Software Factory on Kubernetes: the engine (with its Docker-in-Docker sidecar for builds and agent sandboxes),
+  the auth service and the web gateway. One install per namespace; products deploy to a cluster you name in the
+  factory's config (the helm deploy target), never to the factory's own pod.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

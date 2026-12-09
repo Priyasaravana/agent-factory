@@ -171,6 +171,37 @@ class Policies(BaseModel):
     recover: Policy = Policy(mode="manual")
 
 
+class MirrorConfig(BaseModel):
+    """The read-only Git mirror of the healthy-release record (issue #236, ADR-0057): one signed JSON record per
+    product, pushed after every recorded release and every rollback to a repository the customer controls. Off
+    until a repository is named."""
+
+    repo: str | None = Field(default=None, pattern=r"^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$")
+    branch: str = Field(default="main", pattern=r"^[A-Za-z0-9._/-]{1,100}$")
+    token_ref: str | None = None  # a write token for that repository only, e.g. env://RELEASE_MIRROR_TOKEN
+
+
+class ContinuityConfig(BaseModel):
+    mirror: MirrorConfig = MirrorConfig()
+
+
+_PINNED_IMAGE = r"^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$"
+
+
+class TelemetryConfig(BaseModel):
+    """Products' telemetry (plans/telemetry-standards.md O4). The images the engine runs on a product's cluster
+    for it: the bundled collector and the short-lived enforcement probe. Pinned by digest or not set at all
+    (`scripts/pin-images.py --resolve --write` pins them); unset, bundled mode and the live enforcement check
+    refuse with that instruction, never pulling a moving tag."""
+
+    collector_image: str | None = Field(default=None, pattern=_PINNED_IMAGE)
+    probe_image: str | None = Field(default=None, pattern=_PINNED_IMAGE)
+    # the collector chart the engine installs beside a product (factory-owned, never the pack's)
+    collector_chart: str = "cluster/charts/telemetry-collector"
+    # adapters proved live on a cluster of their type (O7); the rest are preview and block production
+    supported_for_production: list[str] = Field(default_factory=list)
+
+
 class OperateConfig(BaseModel):
     """Run and maintain delivered products (roadmap J4): what the factory does on a schedule for
     every live product it built. Nothing here runs in dry-run unless a test asks."""
@@ -633,6 +664,8 @@ class FactoryConfig(BaseModel):
     use_factory_defaults: bool = False
     phases: PhasesConfig = PhasesConfig()
     operate: OperateConfig = OperateConfig()  # run and maintain (J4)
+    continuity: ContinuityConfig = ContinuityConfig()  # the factory is not a single point of failure (#236)
+    telemetry: TelemetryConfig = TelemetryConfig()  # products' telemetry (O4)
     retire: RetireConfig = RetireConfig()  # end of life (J5)
     # the packs an admin installed, after reviewing them (ADR-0039 §2, ADR-0041): folders with a
     # pack.yaml, relative to the factory home. `phases.packs` is read as an alias.

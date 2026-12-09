@@ -2223,6 +2223,10 @@ class ChangeManager:
             # colour's address, the chart); Resume runs the blue/green checks again: they pass, it carries on
             # blue/green; they fail, it holds again, production untouched. In place stays a separate choice.
             return True
+        if need.kind == "foreign_egress":
+            # telemetry O4: the deploy reads the namespace and cluster again on resume; the object is still
+            # there and still widens: it holds again, never deleting what the factory doesn't own
+            return True
         if need.kind == "lane_without_promote":
             # the change keeps its lane version, so only releasing it in place gets past this; a person who
             # restored the lane closes this change and asks again (decided by Saravana 2026-11-05)
@@ -2427,6 +2431,7 @@ class ChangeManager:
             station=sid,
             data={"release": rel.model_dump(mode="json")},
         )
+        self.operations.mirror_soon(product, f"iteration {rel.iteration} delivered")  # issue #236
         return None
 
     async def settle_production(self, change: Change, product: Product) -> None:

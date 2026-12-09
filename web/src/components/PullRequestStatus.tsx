@@ -148,8 +148,11 @@ export default function PullRequestStatus({
               partly read
             </span>
           )}
+          {pr.mergeable === true && <span className="pill ok">can merge</span>}
+          {pr.mergeable === false && <span className="pill warn">conflicts: can't merge yet</span>}
         </>
       )}
+      {pr?.state === "merged" && <span className="pill ok">merged{pr.merged_by ? ` by ${pr.merged_by}` : ""}</span>}
       {ciFix?.offer && canFix && (
         <Button
           size="sm"

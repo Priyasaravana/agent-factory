@@ -131,6 +131,8 @@ class Release(BaseModel):
     # told from the other colour's; None: in place, one Deployment
     color: str | None = None
     at: datetime
+    # When rollback made this release healthy again. The original delivery time still orders candidates.
+    restored_at: datetime | None = None
 
 
 class Validation(BaseModel):
@@ -199,6 +201,11 @@ class Product(BaseModel):
     release: Release | None = None
     # how a new version reaches users (ADR-0046 slice 4); None: the stack pack's default
     deploy_strategy: DeployStrategy | None = None
+    # where its logs, metrics and traces go (telemetry O4); None: off, nothing leaves the namespace
+    telemetry: TelemetrySettings | None = None
+    # the last Test connection (O6), kept apart from real data, which never counts test records
+    telemetry_test: TelemetryTestResult | None = None
+    telemetry_real_data_at: datetime | None = None  # when real data was last seen at the destination (O6)
 
 
 class Outcome(BaseModel):
@@ -506,7 +513,11 @@ class RequiredAction(BaseModel):
     # person approves compatibility (or releases in place); schema_in_place: the schema change isn't
     # additive, so it goes out in place (ADR-0046 slice 4); colors_in_place: a blue/green product's change
     # could only go out in place, which would remove a colour production keeps (L-3)
-    kind: Literal["accept_risk", "approve_schema", "schema_in_place", "colors_in_place", "lane_without_promote"]
+    # foreign_egress (telemetry O4): an object the factory doesn't own widens the product's egress; a platform
+    # operator changes or accepts it, and resume reads the namespace again (never removes it)
+    kind: Literal[
+        "accept_risk", "approve_schema", "schema_in_place", "colors_in_place", "lane_without_promote", "foreign_egress"
+    ]
     text: str  # the instruction, shown on the change page and when a resume is refused
     items: list[str] = Field(default_factory=list)  # work ledger items (accept_risk)
     commits: list[str] = Field(default_factory=list)  # approve_schema: [users' commit, tested commit]
@@ -690,8 +701,19 @@ class AppQuality(BaseModel):
     pillars: list[PillarScore] = Field(default_factory=list)
 
 
+class Baselines(BaseModel):
+    """The G0 baselines recorded on this install (`agent-factory baselines`): what Insights compares against (UI-30)."""
+
+    lead_time_p50_s: float | None = None
+    change_failure_rate: float | None = None
+    cost_per_delivery_usd: float | None = None
+    taken_at: datetime | None = None
+    changes: int = 0
+
+
 class OutcomesView(BaseModel):
     window_days: int
+    baselines: Baselines | None = None  # Insights' three numbers are read against these (UI-30)
     since: datetime
     generated_at: datetime
     # delivery (DORA-style, see docs/outcomes.md for the exact definitions)
@@ -1039,6 +1061,36 @@ class EvidenceFile(BaseModel):
     path: str
     sha256: str
     bytes: int
+
+
+class SettingField(BaseModel):
+    """One approved config field (UI-44): its effective value, or for a credential only its status."""
+
+    path: str
+    label: str
+    value: Any = None
+    credential: Literal["configured", "missing", "not needed"] | None = None
+    source: Literal["default", "local"]
+
+
+class SettingSection(BaseModel):
+    section: str
+    fields: list[SettingField]
+
+
+class FactorySettingsView(BaseModel):
+    """What the factory is set to, for its admins (UI-44): approved fields only, never a secret or its reference."""
+
+    factory_id: str
+    sections: list[SettingSection]
+    local_override: bool  # config.local.yaml is in use
+
+
+class ReportPackView(BaseModel):
+    """A report a licensed report pack can render from a change's sealed evidence (ADR-0051 `report_pack`)."""
+
+    id: str
+    title: str
 
 
 class EvidenceView(BaseModel):
@@ -1815,6 +1867,104 @@ class AvailabilityTarget(BaseModel):
     at: datetime | None = None
 
 
+TelemetryMechanism = Literal[
+    "fqdn-cilium",
+    "fqdn-gke",
+    "fqdn-openshift",
+    "fqdn-calico",
+    "fqdn-antrea",
+    "mesh-istio",
+    "egress-proxy",
+    "cidr",
+    "external",
+    "unenforced",
+]
+
+
+class TelemetryEgress(BaseModel):
+    """How the exporter's egress to the backend is enforced (plans/telemetry-standards.md §3). The engine
+    renders and applies it, never the chart; None: not chosen yet, and telemetry is refused."""
+
+    enforcement: TelemetryMechanism | None = None
+    acknowledge_unenforced: bool = False  # `unenforced` deploys only with this said out loud
+    cidrs: list[str] = Field(default_factory=list, max_length=50)  # `cidr`, or `external`'s firewall ranges
+    proxy: str | None = Field(default=None, max_length=300)  # `egress-proxy`: https?://host:port
+    proxy_cidrs: list[str] = Field(default_factory=list, max_length=20)  # where the proxy is reached
+    firewall: str = Field(default="", max_length=200)  # `external`: the firewall the team declares
+
+
+class TelemetrySettings(BaseModel):
+    """Where a product's logs, metrics and traces go (O4). `existing`: the organisation's collector, the factory
+    deploys none; `bundled`: one factory-owned collector in the product's namespace; `off`: nothing leaves.
+    Credentials are references (`credentials_ref`, resolved just in time into a Secret), never values."""
+
+    mode: Literal["off", "existing", "bundled"] = "off"
+    # existing: the organisation's OTLP endpoint; bundled: the backend's (None: the debug exporter, nothing leaves)
+    endpoint: str | None = Field(default=None, max_length=300)
+    protocol: Literal["grpc", "http/protobuf"] = "http/protobuf"
+    # existing, an in-cluster collector: its namespace and pod labels (egress by selector, not by address)
+    collector_namespace: str | None = Field(default=None, pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+    collector_labels: dict[str, str] = Field(default_factory=dict)
+    metrics_delivery: Literal["push", "org-scrape"] = "push"  # existing only (§3, asked once in setup)
+    egress: TelemetryEgress = TelemetryEgress()
+    credentials_ref: str | None = Field(default=None, max_length=200)  # export token, e.g. env://GRAFANA_OTLP_TOKEN
+    credentials_header: str = Field(default="Authorization", pattern=r"^[A-Za-z0-9-]{1,60}$")
+    # O6: how the factory reads back (Test connection, freshness); None: it can't, and says so
+    backend: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
+    read_endpoint: str | None = Field(default=None, max_length=300)
+    read_credentials_ref: str | None = Field(default=None, max_length=200)
+    set_by: str = ""
+    at: datetime | None = None
+
+
+class TelemetryInput(BaseModel):
+    """A product's telemetry setup, as the setup card sends it (O6)."""
+
+    mode: Literal["off", "existing", "bundled"]
+    endpoint: str | None = Field(default=None, max_length=300)
+    protocol: Literal["grpc", "http/protobuf"] = "http/protobuf"
+    collector_namespace: str | None = Field(default=None, pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+    collector_labels: dict[str, str] = Field(default_factory=dict)
+    metrics_delivery: Literal["push", "org-scrape"] = "push"
+    egress: TelemetryEgress = TelemetryEgress()
+    credentials_ref: str | None = Field(default=None, max_length=200)
+    credentials_header: str = Field(default="Authorization", pattern=r"^[A-Za-z0-9-]{1,60}$")
+    backend: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
+    read_endpoint: str | None = Field(default=None, max_length=300)
+    read_credentials_ref: str | None = Field(default=None, max_length=200)
+
+
+class TelemetryHop(BaseModel):
+    """One hop of Test connection (O6): what was proved, in order."""
+
+    hop: Literal["settings", "egress", "collector", "backend"]
+    ok: bool
+    text: str
+
+
+class TelemetryTestResult(BaseModel):
+    """Test connection (O6): hop by hop; `verified` only when the backend's own query saw the test record."""
+
+    verified: bool
+    stage: Literal["not_set_up", "refused", "collector_accepted", "verified_at_destination", "not_verifiable"]
+    hops: list[TelemetryHop] = Field(default_factory=list)
+    test_id: str = ""
+    at: datetime
+
+
+class TelemetryView(BaseModel):
+    """What the setup card shows for a product (O6): its settings (references only, never values), the
+    mechanisms this cluster offers, the last Test connection apart from the last real data, and the status line."""
+
+    settings: TelemetrySettings
+    mechanisms: list[str]
+    backends: list[str]
+    status: str
+    enforced: Literal["enforced", "preview", "unenforced", "not_set_up"]
+    last_test: TelemetryTestResult | None = None
+    last_real_data_at: datetime | None = None
+
+
 class AvailabilityInput(BaseModel):
     """Tighten the product's availability target: the share of health checks that must answer,
     and optionally the share of requests that may fail with a server error."""
@@ -1832,10 +1982,24 @@ class HealthSample(BaseModel):
     detail: str = ""
     requests: float | None = None
     errors: float | None = None
+    # which request series answered (O5): the pack's own, or the legacy `http_requests_total` of a product still
+    # built from an earlier pack version; None: metrics not read
+    counter: str | None = None
 
 
 OperationKind = Literal[
-    "backup", "restore", "upkeep", "alert", "recovered", "retire", "owner", "respond", "restored", "resolved"
+    "backup",
+    "restore",
+    "upkeep",
+    "alert",
+    "recovered",
+    "retire",
+    "owner",
+    "respond",
+    "restored",
+    "resolved",
+    "diagnose",
+    "mirror",
 ]
 
 

@@ -263,6 +263,13 @@ class FakeAgentRunner:
                     {"screenshot": "home-phone-dark.png", "issue": "[dry-run] tighten the header", "severity": "minor"}
                 ],
             }
+        if req.role == "diagnostician":  # incident diagnosis (stations-and-teams slice 0): a suggestion only
+            return {
+                "summary": "[dry-run] the pods restart with a failing readiness check",
+                "cause": "unknown",
+                "evidence": ["[dry-run] readiness probe failed"],
+                "suspects_code": False,
+            }
         if req.role == "checker":  # a scan station's agent provider or fallback (ADR-0035)
             return {"summary": "[dry-run] checked", "findings": list(self.scan_findings)}
         if "responses" in props:  # answering feedback on a pull request (J3 slice 3)

@@ -577,6 +577,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 (live where it touches a running product). Dates are targets with buffer before the release.
 
 **Phase A. Close out the journey and harden (by 2026-11-26)**
+- **Review (2026-12-02):** Owner-approved rollback, diagnosis evidence and release mirror recovery were corrected in review. The image job has 45 minutes to complete the runtime tests and scans.
 1. Record the J4/J5 live run: its evidence and findings ([plans/run-and-retire.md](plans/run-and-retire.md),
    "What to write down"), in handoff and the plan.
    ✅ **Written up 2026-11-25** (`outcomes/baselines`): passes, what wasn't proven (J4.6 restart-resume) and findings
@@ -599,6 +600,14 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
    proven-defect bug changes. **Live 2026-11-22:** a deleted web pod recovered in about 32 s; the drift re-apply
    did not restore the release (cause being traced: failed steps now keep their command's output); not done.
    Drill gate and 120 s settle kept (decided 2026-11-22).
+   🟡 **The rest of slice 0 merged on 2026-12-08 in #240** (asked for by Saravana 2026-12-01):
+   ladder step 3, **roll back to the previous healthy release** (`respond.previous_release`; automatic only when
+   `schema_compat` says the newer change is additive, else proposed to the owner), the healthy record moving back with
+   it; a **confirmed release regression** (failed after a restart, restored by the rollback) raises a bug item linked to the
+   incident (`ledger.defect_item`; started as a change only with `operate.upkeep_start: auto`); the **diagnosis agent**
+   (`engine/diagnose.py`: one capped read-only call on a copy of the snapshot, beside the restore, never on its path; a
+   suspicion is a suggestion, never a change). Tests: `tests/test_recovery.py`, `tests/test_operations.py`. **Left:** the
+   live drift re-apply run (Saravana).
 4. **The security groups that slipped:** S-05, S-06, S-07, S-08, S-10, S-11 (backlog entry "Security assessment").
    ✅ **S-08, S-10 and S-11 in review on `security/s08-s10-s11` (2026-11-24, stacked on the roll-up branch):**
    S-08: `.github/workflows/security.yml` (gitleaks over every commit with `.gitleaks.toml` allowing three exact
@@ -620,6 +629,14 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
    lockfiles, the web group, `ossf/scorecard-action` 2.6.0; engine pydantic taken to 2.14.4 to match auth). History
    scan ([../security/history-scan-2026-11-24.md](../security/history-scan-2026-11-24.md)): 421 commits on every
    branch, 7 findings, all test values or comments; nothing to rotate. A secret scan on every push is left to S-08.
+6. **Factory continuity, issue #236** (added 2026-12-01 at Saravana's request, with the mirror built now):
+   🟡 **Built 2026-12-01 on `feat/phase-a-recovery-continuity`** ([ADR-0057](../adr/0057-factory-continuity.md),
+   proposed): the single-instance warning (`make up`, `agent-factory continuity`), the runbook
+   [../recovery.md](../recovery.md) (backups off the host, failover, failback), the **signed healthy-release mirror**
+   (`continuity.mirror`: one record per product pushed to a repository you control after every release and rollback,
+   `engine/mirror.py`), `scripts/rollback-from-mirror.py` (roll back without the factory), `agent-factory mirror
+   verify|promote`, and `scripts/site-loss-drill.sh` with RTO/RPO recorded by `factory-drill`. **Left:** the site-loss
+   drill with failover and failback on a second machine (Saravana), which closes #236.
 - **Done when:** an injected drift and a crash each restore in under 5 minutes with no development cycle, live;
   the six security findings are closed; the baselines are recorded.
 
@@ -643,6 +660,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 **Phase C. Open core seam (by 2026-12-04)** · code split **confirmed by Saravana 2026-11-26**: one repo with
 `licensed/` under a custom commercial licence (not ELv2 or BSL); telemetry (O1–O7, below) after the seam, on its own branch
 ([plans/open-source-release.md](plans/open-source-release.md))
+- **Review (2026-12-02):** Owner-aware cluster read-back and OTLP partial rejections are checked on the branch.
 - `LICENSE` (Apache-2.0 with a directory map), the `licensed/` folder with its own licence, the CI guard, the
   extension entry points, the offline licence key, two signed images (core, enterprise) with SBOMs from one tag.
   ✅ **Merged 2026-11-27 (#220); built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
@@ -675,8 +693,22 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   fastapi-service 1.3.0 and nextjs-web 1.7.0 on the contract with trace context, the bridge (`TELEMETRY_LOGS_INGEST`)
   and the boundary for logs and spans. The PR #224 review follow-up adds fail-closed exporter diagnostics,
   finite metric labels, post-validation station outcomes and persistent trace parentage. The Mac acceptance
-  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. **Next:** O4 (collector modes and engine-owned
-  egress), O5, O6; then O7 live (Saravana).
+  steps are in [upgrading.md](../upgrading.md#verify-telemetry-o1o3). promtool runs in CI `engine`. O1–O3 merged
+  2026-11-29 (#224).
+  🟡 **O4–O6 built 2026-12-01 on `feat/phase-c-telemetry-o4-o6`** ([ADR-0055](../adr/0055-telemetry-egress-and-readback.md),
+  proposed; asked for by Saravana 2026-12-01 with the rest of the build): `Product.telemetry` (off | existing |
+  bundled), engine-owned egress adapters (`telemetry/egress.py`: ten mechanisms, API detection, fail-closed plan,
+  labelled and hashed objects), the factory-owned collector chart (`cluster/charts/telemetry-collector`, checked by
+  `collector.chart_problems` in CI `charts`), readback by owner after every release (`app_network.after_release`
+  brought under it: what the factory didn't make is held as `foreign_egress`, never deleted), the live enforcement
+  probe and its evidence (`telemetry-egress.json`); O5: fastapi-service 1.4.0 and nextjs-web 1.8.0 emit
+  `http.server.request.duration` beside the old counter, the watch reads `_count` with a legacy fallback,
+  `GET /api/operations/old-counter`; O6: the Telemetry card on the product page, `GET|PUT /api/products/{id}/telemetry`,
+  hop-by-hop Test connection (`telemetry/connection.py`) with isolation-declaring query adapters
+  (`telemetry/backends.py`), the two-factory test (`tests/test_telemetry_tenancy.py`). **Not built:** the factory's own
+  collector in compose (it exports with `OTEL_*` already), a per-pod token in existing mode (refused by design),
+  `otelcol validate` in CI. **Left for Saravana:** pin the cluster images (`scripts/pin-images.py --resolve --write`),
+  then [verify O4–O6](../upgrading.md#verify-telemetry-o4o6) and O7 live.
 - **Done when:** the core image builds and passes CI without `licensed/`; the enterprise image loads an extension
   with a valid key and refuses it with an invalid one; O7's live validation passes (a log line's trace id matches
   the evidence manifest, Test connection reaches "Verified at destination" and names the backend hop when it fails,
@@ -684,6 +716,8 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   reaches telemetry).
 
 **Phase D. First paid features (by 2026-12-14)**
+- **Integration (2026-12-07):** #237 and #239 merged. Phase D reloads the factory scope after password sign-in.
+- **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
   ✅ **SSO part 1, OIDC, merged 2026-11-27 (#221); built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
@@ -730,6 +764,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   seal untouched, shows "not sealed" with the reason and offers **Seal the evidence again**. Not built: PKCS#11 (an
   on-premises HSM). Review fixes: the whole evidence update is staged before publication and the returned
   signature is checked; shutdown lets a seal under way finish. **Left:** the live check with a real KMS key (Saravana).
+  🟡 **The compliance pack built 2026-12-01 on `feat/phase-d-compliance-ui`** ([ADR-0056](../adr/0056-compliance-report-pack.md),
+  proposed; built in December, decided by Saravana 2026-12-01, ISO/IEC 27001:2022 Annex A and SOC 2): `licensed/…/compliance`
+  (facts from the sealed folder, 24 controls, "aligned with" only, HTML, JSON and CSV), registered at `report_pack`
+  behind `licence.Live`; core `GET /api/report-packs` and `GET /api/changes/{id}/reports/{pack}` (the seal verified
+  first, the pack reads a copy, nothing written into the evidence). **Left:** the live check on the enterprise image
+  with a `compliance` licence (Saravana).
 - **The factory UI, simple by default** (placed here by Saravana 2026-11-26; mockups first, the direction still his
   call): the design review in [plans/ui-redesign.md](plans/ui-redesign.md) (UI-01 to UI-60) and six web slices: the
   shell and a Simple / Advanced switch, home and New product, the product page, Insights, factory settings, the
@@ -746,9 +786,12 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   and the product page (one "What's next" from the engine, the health card with app and telemetry apart, the release
   and incident timeline, More menu). Engine: `overview.py`, `timeline.py`, `GET /api/products/{id}/overview`,
   `GET /api/estimate`, `HealthView.sign_in` / `summary`. Checks: `web/e2e/ui_redesign.py` in CI `e2e`. **Left:**
-  slices 4–6, the factory scope and two-factory test (after telemetry's factory id), the rehearsal with a seeded
-  incident and a person, the rest of UI-24; questions 2–6 of the plan are built on its proposed answers until
+  the rehearsal with a seeded incident and a person; questions 2–6 of the plan are built on its proposed answers until
   Saravana says otherwise.
+  🟡 **Slices 4–6, the factory scope and UI-24 built 2026-12-01 on `feat/phase-d-compliance-ui`**
+  ([plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 4–6"): Insights against baselines, the admin-only
+  Factory settings API and page, the workflow editor's tabs, the integrations summary, the sign-in page, the static
+  site in `site/`, the server-decided factory scope with its two-factory test, and UI-24's remaining fields.
 - **Acceptance against stand-ins, 2026-11-29 (`qa/acceptance`):** the paid features run unchanged, over TLS with checked
   certificates, against independent implementations: Keycloak 26.8.2 (OIDC and SAML, its own login page, discovery,
   JWKS, metadata and signatures), Vector 0.62.0 (HTTPS NDJSON, Splunk HEC and syslog/TLS collectors; every line byte for
@@ -770,6 +813,11 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only, at 320 CSS px.
 
 **Phase E. Release v0.1.0 (rehearsal by 2026-12-20, public by 2026-12-31)**
+- **Review (2026-12-02):** The rehearsal runs the verified release images. The Helm preview refuses live mode until sidecar isolation is verified.
+- 2026-12-02: built on `feat/phase-e-release-readiness`: Helm chart and [install doc](../install-helm.md), licence
+  audit (`THIRD_PARTY.md`, CI check), DCO, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, README to the vision, the
+  [SaaS design](plans/saas-design.md), the rehearsal script. Left for Saravana: name and trademark, the lawyer's
+  review, the rehearsal from the public images, the v0.1.0 tag.
 - Licence audit (the Claude Agent SDK and CLI terms, every bundled image, template and skill → `THIRD_PARTY.md`),
   name and trademark, DCO, SECURITY.md, CONTRIBUTING, CODE_OF_CONDUCT, install by compose and Helm, the README
   rewritten to [vision.md](vision.md).
@@ -888,6 +936,9 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
+- **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory
+  reading the mirror and the backup stream, promoted by a person, never two writers) and recovery to a second cloud
+  (backups and the mirror replicated to another provider). Placement is Saravana's call.
 - **The factory beside a company's estate** (added 2026-11-27, research only, kept for reference): environments
   (dev/test/stage/prod with different tools each), short-lived minted credentials, stations owned by teams or an
   accountable person, product visibility by team, audit and encryption, and the factory never a single point of failure,
