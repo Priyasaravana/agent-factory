@@ -1,6 +1,6 @@
 # Cryptography and encoding standard
 
-Status: adopted with [ADR-0055](../adr/0055-envelope-encryption.md) (proposed 2026-12-07). Applies to the factory and,
+Status: adopted with [ADR-0058](../adr/0058-envelope-encryption.md) (proposed 2026-12-07). Applies to the factory and,
 through the `security-pillar` skill, to every product it builds. Reviewed against the sources at the end on
 2026-12-07; review again when one of them changes, and at least yearly (OWASP ASVS 5.0 V11.1: the inventory and
 its post-quantum migration plan are kept current).
@@ -80,7 +80,7 @@ associated data, every query and job scoped on the server, and a test that tenan
 
 | What | Algorithm | Where the key lives | Quantum status | Plan |
 |---|---|---|---|---|
-| Data at rest (ADR-0055) | AES-256-GCM DEK per value, AES-256-GCM KEK wrap | `<data>/keys/kek/<factory>/` or transit | safe (256-bit symmetric) | first consumers in the next slice (§7) |
+| Data at rest (ADR-0058) | AES-256-GCM DEK per value, AES-256-GCM KEK wrap | `<data>/keys/kek/<factory>/` or transit | safe (256-bit symmetric) | first consumers in the next slice (§7) |
 | KEK recovery escrow | X25519 + ML-KEM-768 → HKDF-SHA256 → AES-256-GCM | public half on the host, private half offline | safe (hybrid) | — |
 | Evidence signatures (ADR-0050, 0054) | SSHSIG Ed25519; ECDSA P-256 / RSA-SHA2 in a customer KMS | `<data>/keys/evidence/` or the KMS | deprecated after 2030 | add an ML-DSA-65 signature beside SSHSIG once a verifier format is agreed; before 2030 |
 | Licence keys (ADR-0051) | Ed25519 | issuer offline; public keys in `issuers.txt` | deprecated after 2030 | ML-DSA-65 issuer key beside Ed25519 before 2030 |

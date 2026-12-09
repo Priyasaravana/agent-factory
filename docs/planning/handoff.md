@@ -5,7 +5,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 
 ## Current state (2026-12-07)
 - **Encryption at rest and the cryptography standard, in review on `security/envelope-encryption`** (from main
-  `4f556a9`; [ADR-0055](../adr/0055-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
+  `4f556a9`; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
   `encrypt`, `decrypt`, `rewrap`, `key_id`, `LocalKeyring` with `rotate`/`retire`, `TransitKeyring`, `keyring_for`,
   `AGENT_FACTORY_KEYRING`), `recovery.py` (`RecoveryKey`, `RecoveryPublic`, `seal`, `open_sealed`, `restore`,
   `AGENT_FACTORY_RECOVERY_PUBLIC_KEY`), `cli keys status|rotate|recovery-init|recover`; auth `store.py` (scrypt cost in

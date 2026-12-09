@@ -1,4 +1,4 @@
-"""Envelope encryption (ADR-0055): data at rest sealed to one factory, one owner and one purpose.
+"""Envelope encryption (ADR-0058): data at rest sealed to one factory, one owner and one purpose.
 
 Every value is encrypted with its own data key (DEK, 256 random bits, AES-256-GCM, used once), and the DEK
 is wrapped by a key-encryption key (KEK) that never sits next to the data. Only the wrapped DEK is stored.

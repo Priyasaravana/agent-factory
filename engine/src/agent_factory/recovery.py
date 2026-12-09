@@ -1,4 +1,4 @@
-"""Recovery key (ADR-0055 §4): an offline key that can bring back the factory's KEKs, safe against "harvest now,
+"""Recovery key (ADR-0058 §4): an offline key that can bring back the factory's KEKs, safe against "harvest now,
 decrypt later".
 
 A recovery key pair is made once, at a key ceremony, away from the factory. The factory keeps only the public half

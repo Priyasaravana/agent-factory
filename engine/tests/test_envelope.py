@@ -1,4 +1,4 @@
-"""Envelope encryption and tenant separation (ADR-0055)."""
+"""Envelope encryption and tenant separation (ADR-0058)."""
 
 from __future__ import annotations
 

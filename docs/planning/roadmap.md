@@ -875,7 +875,7 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 46. J2 slices 4 and 5: the "Next iteration" card, and one flow to start an iteration (`4c19e26`, `61096f5`).
 
 ## 🔄 In review
-- `security/envelope-encryption` (2026-12-07, asked for by Saravana 2026-12-07): [ADR-0055](../adr/0055-envelope-encryption.md)
+- `security/envelope-encryption` (2026-12-07, asked for by Saravana 2026-12-07): [ADR-0058](../adr/0058-envelope-encryption.md)
   (proposed) and the [cryptography standard](../security/cryptography-standard.md). Envelope encryption (`envelope.py`:
   AES-256-GCM DEK per value, scope required and bound into the tags, one KEK per factory, local or OpenBao/Vault
   transit, rotation and rewrap), an offline post-quantum recovery key (`recovery.py`: X25519 + ML-KEM-768),
@@ -884,7 +884,7 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
-- **Encryption at rest, next slices (ADR-0055, proposed 2026-12-07; placement is Saravana's call):** seal holdout
+- **Encryption at rest, next slices (ADR-0058, proposed 2026-12-07; placement is Saravana's call):** seal holdout
   scenarios and admin-made repository source settings with `envelope.encrypt` (one-time re-seal of old plaintext); a
   `key_encryption` point in core, then a customer-KMS KEK in `licensed/` beside ADR-0054; ML-DSA-65 signatures beside
   Ed25519 for evidence and licences before 2030 (NIST IR 8547); age's post-quantum recipient for backups; the

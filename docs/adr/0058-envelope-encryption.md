@@ -1,4 +1,4 @@
-# ADR-0055: Envelope encryption, per-factory keys and the cryptography standard
+# ADR-0058: Envelope encryption, per-factory keys and the cryptography standard
 
 **Status:** proposed · 2026-12-07. Asked for by Saravana 2026-12-07 ("make sure the factory is safe for tenant
 separation, with current key generation and encryption, and OWASP applied, for the factory and the products it

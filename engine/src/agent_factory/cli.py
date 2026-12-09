@@ -106,7 +106,7 @@ def main() -> None:
     ek.add_argument("--confirm", action="store_true", help="rotate: yes, make a new key (the old one stays trusted)")
     ky = sub.add_parser(
         "keys",
-        help="the keys that encrypt data at rest (ADR-0055): status, rotate, a recovery key, recover",
+        help="the keys that encrypt data at rest (ADR-0058): status, rotate, a recovery key, recover",
     )
     ky.add_argument("action", choices=["status", "rotate", "recovery-init", "recover"])
     ky.add_argument("--confirm", action="store_true", help="rotate: yes, add a new key version")
@@ -259,7 +259,7 @@ def _evidence_key(action: str, confirm: bool) -> None:
 
 
 def _keys(action: str, confirm: bool, out: str, key_file: str) -> None:
-    """The keys that encrypt data at rest (ADR-0055). `recovery-init` makes the offline recovery key pair: the
+    """The keys that encrypt data at rest (ADR-0058). `recovery-init` makes the offline recovery key pair: the
     private half goes to a new file for its holders (move it off this host), the public half is printed for
     AGENT_FACTORY_RECOVERY_PUBLIC_KEY. `recover` writes back escrowed KEK versions that are missing."""
     import os
@@ -289,7 +289,7 @@ def _keys(action: str, confirm: bool, out: str, key_file: str) -> None:
     except (envelope.EnvelopeError, OSError) as exc:
         sys.exit(f"the keyring can't be set up: {exc}")
     if not isinstance(keyring, envelope.LocalKeyring):
-        sys.exit(f"keys are held in {keyring.kind}: rotate and recover them there (ADR-0055)")
+        sys.exit(f"keys are held in {keyring.kind}: rotate and recover them there (ADR-0058)")
     if action == "rotate":
         if not confirm:
             sys.exit("rotating adds a new key version (old ones stay until re-wrapped). Re-run with --confirm.")
