@@ -19,6 +19,14 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && node --version && npm --version
 
+# CVE-2026-137199: the pinned Node image bundles npm with cross-spawn 7.0.6.
+# Keep npm's existing dependency tree and replace the affected package with the verified registry release.
+RUN curl -fsSL https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.0.tgz -o /tmp/cross-spawn.tgz \
+    && echo "fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863  /tmp/cross-spawn.tgz" | sha512sum -c - \
+    && tar -xzf /tmp/cross-spawn.tgz -C /usr/local/lib/node_modules/npm/node_modules/cross-spawn --strip-components=1 \
+    && rm /tmp/cross-spawn.tgz \
+    && node -e "const p='/usr/local/lib/node_modules/npm/node_modules/cross-spawn'; if (require(p + '/package.json').version !== '7.1.0' || typeof require(p) !== 'function') process.exit(1)"
+
 # Interpreters for the generated apps, independent of this image's own Python:
 # an app pins its version (.python-version) and uv picks it from here, offline
 # (UV_PYTHON_DOWNLOADS=never at run time). Adding a version here is how the

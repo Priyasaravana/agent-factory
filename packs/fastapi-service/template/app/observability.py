@@ -38,6 +38,27 @@ request_id: ContextVar[str] = ContextVar("request_id", default="-")
 
 REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "route", "status"])
 LATENCY = Histogram("http_request_duration_seconds", "HTTP request latency", ["method", "route"])
+# The stable OpenTelemetry HTTP server metric (http.server.request.duration, seconds), in
+# Prometheus as http_server_request_duration_seconds_{bucket,sum,count}. Its _count is what the
+# factory's watch reads from pack 1.4.0 on; the two series above stay for one version while
+# products move (telemetry plan §4).
+DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
+DURATION = Histogram(
+    "http_server_request_duration_seconds",
+    "Duration of HTTP server requests",
+    ["http_request_method", "url_scheme", "http_response_status_code", "http_route", "error_type"],
+    buckets=DURATION_BUCKETS,
+)
+KNOWN_METHODS = frozenset(
+    {"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"}
+)
+
+
+def method_attribute(method: str) -> str:
+    """`http.request.method`: a known method, else `_OTHER` (bounded cardinality)."""
+    return method if method in KNOWN_METHODS else "_OTHER"
+
+
 REDACTION_FAILURES = Counter(
     "telemetry_redaction_failures_total",
     "Telemetry records dropped because redaction failed or met a value it could not vet",
@@ -415,6 +436,15 @@ def instrument(app: FastAPI, service_name: str, exporter: SpanExporter | None = 
             elapsed = time.perf_counter() - start
             REQUESTS.labels(request.method, route, str(status)).inc()
             LATENCY.labels(request.method, route).observe(elapsed)
+            DURATION.labels(
+                method_attribute(request.method),
+                request.url.scheme,
+                str(status),
+                ""
+                if route == "unmatched"
+                else route,  # the route template only; unset when unmatched
+                str(status) if status >= 500 else "",
+            ).observe(elapsed)
             fields = {  # the route template, never the raw path, its query string or headers
                 "http.request.method": request.method,
                 "http.route": route,

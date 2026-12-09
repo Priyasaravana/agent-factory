@@ -5356,6 +5356,293 @@
         }
       }
     },
+    "/api/report-packs": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)",
+        "description": "The reports this edition can render from sealed evidence (the compliance pack in the enterprise edition; none in core)",
+        "operationId": "list_report_packs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportPackView"
+                  },
+                  "type": "array",
+                  "title": "Response List Report Packs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/changes/{change_id}/reports/{pack_id}": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin",
+        "description": "Render a report pack (e.g. compliance) from a change's sealed evidence, after verifying the seal's hashes and signature; a zip of the report files. Never written into the evidence folder; the product's creator, its owner or an admin",
+        "operationId": "download_change_report",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          },
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pack Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/factory-settings": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured",
+        "description": "What the factory is set to (UI-44), for its admins: approved fields only, where each value came from (the shipped default or config.local.yaml), and for credentials only whether they are configured",
+        "operationId": "get_factory_settings",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactorySettingsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scope": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "description": "Which factory this request is about (UI plan, 'Factory scope'): decided by the server, never by the browser. The UI keys its caches to it and clears them when it changes",
+        "operationId": "get_scope",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Get Scope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/telemetry": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Where the product's logs, metrics and traces go (telemetry O6): its settings (references only), the mechanisms and backends offered, the status line, the last Test connection and the last real data",
+        "description": "Where the product's logs, metrics and traces go (telemetry O6): its settings (references only), the mechanisms and backends offered, the status line, the last Test connection and the last real data",
+        "operationId": "get_telemetry",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Set where the product's telemetry goes (off, your collector, or a bundled one) and how its egress is enforced; it takes effect at the next deploy, which proves the egress live",
+        "description": "Set where the product's telemetry goes (off, your collector, or a bundled one) and how its egress is enforced; it takes effect at the next deploy, which proves the egress live",
+        "operationId": "set_telemetry",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{product_id}/telemetry/test": {
+      "post": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Test connection (telemetry O6): send a test record the way the app does and follow it hop by hop; 'Verified at destination' only when the backend's own query finds it for this factory and product",
+        "description": "Test connection (telemetry O6): send a test record the way the app does and follow it hop by hop; 'Verified at destination' only when the backend's own query finds it for this factory and product",
+        "operationId": "test_telemetry",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/old-counter": {
+      "get": {
+        "tags": [
+          "factory"
+        ],
+        "summary": "Telemetry O5: live products whose request readings still come from the legacy http_requests_total series; retiring that counter waits until this list is empty",
+        "description": "Telemetry O5: live products whose request readings still come from the legacy http_requests_total series; retiring that counter waits until this list is empty",
+        "operationId": "list_old_counter_products",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response List Old Counter Products"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hooks/github": {
       "post": {
         "tags": [
@@ -6689,6 +6976,63 @@
         },
         "type": "object",
         "title": "AvailabilityView"
+      },
+      "Baselines": {
+        "properties": {
+          "lead_time_p50_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Time P50 S"
+          },
+          "change_failure_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Failure Rate"
+          },
+          "cost_per_delivery_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Delivery Usd"
+          },
+          "taken_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken At"
+          },
+          "changes": {
+            "type": "integer",
+            "title": "Changes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Baselines",
+        "description": "The G0 baselines recorded on this install (`agent-factory baselines`): what Insights compares against (UI-30)."
       },
       "BlueprintUse": {
         "properties": {
@@ -9680,6 +10024,33 @@
         "title": "ExtensionView",
         "description": "One extension, or one feature the licensed edition offered, and what became of it (ADR-0051)."
       },
+      "FactorySettingsView": {
+        "properties": {
+          "factory_id": {
+            "type": "string",
+            "title": "Factory Id"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SettingSection"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "local_override": {
+            "type": "boolean",
+            "title": "Local Override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "factory_id",
+          "sections",
+          "local_override"
+        ],
+        "title": "FactorySettingsView",
+        "description": "What the factory is set to, for its admins (UI-44): approved fields only, never a secret or its reference."
+      },
       "FactoryStatus": {
         "properties": {
           "state": {
@@ -10889,7 +11260,9 @@
               "owner",
               "respond",
               "restored",
-              "resolved"
+              "resolved",
+              "diagnose",
+              "mirror"
             ],
             "title": "Kind"
           },
@@ -11143,6 +11516,16 @@
           "window_days": {
             "type": "integer",
             "title": "Window Days"
+          },
+          "baselines": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Baselines"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "type": "string",
@@ -12209,6 +12592,38 @@
               }
             ],
             "title": "Deploy Strategy"
+          },
+          "telemetry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TelemetrySettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "telemetry_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TelemetryTestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "telemetry_real_data_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telemetry Real Data At"
           }
         },
         "type": "object",
@@ -12891,6 +13306,18 @@
             "type": "string",
             "format": "date-time",
             "title": "At"
+          },
+          "restored_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored At"
           }
         },
         "type": "object",
@@ -13171,6 +13598,25 @@
         ],
         "title": "RepoSourcesView"
       },
+      "ReportPackView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ReportPackView",
+        "description": "A report a licensed report pack can render from a change's sealed evidence (ADR-0051 `report_pack`)."
+      },
       "RequiredAction": {
         "properties": {
           "kind": {
@@ -13180,7 +13626,8 @@
               "approve_schema",
               "schema_in_place",
               "colors_in_place",
-              "lane_without_promote"
+              "lane_without_promote",
+              "foreign_egress"
             ],
             "title": "Kind"
           },
@@ -14016,6 +14463,74 @@
         },
         "type": "object",
         "title": "ScreenshotsView"
+      },
+      "SettingField": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "missing",
+                  "not needed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "local"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "label",
+          "source"
+        ],
+        "title": "SettingField",
+        "description": "One approved config field (UI-44): its effective value, or for a credential only its status."
+      },
+      "SettingSection": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SettingField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "section",
+          "fields"
+        ],
+        "title": "SettingSection"
       },
       "SkillDetail": {
         "properties": {
@@ -14960,6 +15475,493 @@
           "blueprint"
         ],
         "title": "SwitchStackInput"
+      },
+      "TelemetryEgress": {
+        "properties": {
+          "enforcement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fqdn-cilium",
+                  "fqdn-gke",
+                  "fqdn-openshift",
+                  "fqdn-calico",
+                  "fqdn-antrea",
+                  "mesh-istio",
+                  "egress-proxy",
+                  "cidr",
+                  "external",
+                  "unenforced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enforcement"
+          },
+          "acknowledge_unenforced": {
+            "type": "boolean",
+            "title": "Acknowledge Unenforced",
+            "default": false
+          },
+          "cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Cidrs"
+          },
+          "proxy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy"
+          },
+          "proxy_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Proxy Cidrs"
+          },
+          "firewall": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Firewall",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TelemetryEgress",
+        "description": "How the exporter's egress to the backend is enforced (plans/telemetry-standards.md \u00a73). The engine\nrenders and applies it, never the chart; None: not chosen yet, and telemetry is refused."
+      },
+      "TelemetryHop": {
+        "properties": {
+          "hop": {
+            "type": "string",
+            "enum": [
+              "settings",
+              "egress",
+              "collector",
+              "backend"
+            ],
+            "title": "Hop"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hop",
+          "ok",
+          "text"
+        ],
+        "title": "TelemetryHop",
+        "description": "One hop of Test connection (O6): what was proved, in order."
+      },
+      "TelemetryInput": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "existing",
+              "bundled"
+            ],
+            "title": "Mode"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "grpc",
+              "http/protobuf"
+            ],
+            "title": "Protocol",
+            "default": "http/protobuf"
+          },
+          "collector_namespace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collector Namespace"
+          },
+          "collector_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Collector Labels"
+          },
+          "metrics_delivery": {
+            "type": "string",
+            "enum": [
+              "push",
+              "org-scrape"
+            ],
+            "title": "Metrics Delivery",
+            "default": "push"
+          },
+          "egress": {
+            "$ref": "#/components/schemas/TelemetryEgress",
+            "default": {
+              "acknowledge_unenforced": false,
+              "cidrs": [],
+              "proxy_cidrs": [],
+              "firewall": ""
+            }
+          },
+          "credentials_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials Ref"
+          },
+          "credentials_header": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,60}$",
+            "title": "Credentials Header",
+            "default": "Authorization"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,40}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "read_endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Endpoint"
+          },
+          "read_credentials_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Credentials Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "TelemetryInput",
+        "description": "A product's telemetry setup, as the setup card sends it (O6)."
+      },
+      "TelemetrySettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "existing",
+              "bundled"
+            ],
+            "title": "Mode",
+            "default": "off"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "grpc",
+              "http/protobuf"
+            ],
+            "title": "Protocol",
+            "default": "http/protobuf"
+          },
+          "collector_namespace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collector Namespace"
+          },
+          "collector_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Collector Labels"
+          },
+          "metrics_delivery": {
+            "type": "string",
+            "enum": [
+              "push",
+              "org-scrape"
+            ],
+            "title": "Metrics Delivery",
+            "default": "push"
+          },
+          "egress": {
+            "$ref": "#/components/schemas/TelemetryEgress",
+            "default": {
+              "acknowledge_unenforced": false,
+              "cidrs": [],
+              "proxy_cidrs": [],
+              "firewall": ""
+            }
+          },
+          "credentials_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials Ref"
+          },
+          "credentials_header": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,60}$",
+            "title": "Credentials Header",
+            "default": "Authorization"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,40}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "read_endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Endpoint"
+          },
+          "read_credentials_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Credentials Ref"
+          },
+          "set_by": {
+            "type": "string",
+            "title": "Set By",
+            "default": ""
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "title": "TelemetrySettings",
+        "description": "Where a product's logs, metrics and traces go (O4). `existing`: the organisation's collector, the factory\ndeploys none; `bundled`: one factory-owned collector in the product's namespace; `off`: nothing leaves.\nCredentials are references (`credentials_ref`, resolved just in time into a Secret), never values."
+      },
+      "TelemetryTestResult": {
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "title": "Verified"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "not_set_up",
+              "refused",
+              "collector_accepted",
+              "verified_at_destination",
+              "not_verifiable"
+            ],
+            "title": "Stage"
+          },
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryHop"
+            },
+            "type": "array",
+            "title": "Hops"
+          },
+          "test_id": {
+            "type": "string",
+            "title": "Test Id",
+            "default": ""
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verified",
+          "stage",
+          "at"
+        ],
+        "title": "TelemetryTestResult",
+        "description": "Test connection (O6): hop by hop; `verified` only when the backend's own query saw the test record."
+      },
+      "TelemetryView": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/TelemetrySettings"
+          },
+          "mechanisms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mechanisms"
+          },
+          "backends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backends"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "enforced": {
+            "type": "string",
+            "enum": [
+              "enforced",
+              "preview",
+              "unenforced",
+              "not_set_up"
+            ],
+            "title": "Enforced"
+          },
+          "last_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TelemetryTestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_real_data_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Real Data At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "mechanisms",
+          "backends",
+          "status",
+          "enforced"
+        ],
+        "title": "TelemetryView",
+        "description": "What the setup card shows for a product (O6): its settings (references only, never values), the\nmechanisms this cluster offers, the last Test connection apart from the last real data, and the status line."
       },
       "TemplateInfo": {
         "properties": {

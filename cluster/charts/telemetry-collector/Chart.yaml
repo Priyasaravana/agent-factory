@@ -1,0 +1,8 @@
+apiVersion: v2
+name: telemetry-collector
+description: >-
+  The product-scoped OpenTelemetry Collector the factory installs beside a product in bundled mode
+  (plans/telemetry-standards.md §3). Factory-owned: values come from the engine, never from an agent.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

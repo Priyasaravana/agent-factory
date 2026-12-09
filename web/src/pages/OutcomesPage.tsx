@@ -15,7 +15,9 @@ import {
   CardTitle,
 } from "../components/ui/card";
 import { Tip } from "../components/ui/tooltip";
+import { ago } from "../lib/time";
 import { cn } from "../lib/utils";
+import { Advanced, useAdvanced } from "../simple";
 
 type Outcomes = components["schemas"]["OutcomesView"];
 type Week = components["schemas"]["WeekPoint"];
@@ -56,11 +58,12 @@ export default function OutcomesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="m-0 text-2xl font-semibold tracking-tight">
-            Outcomes
+            Insights
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Is the factory delivering, how autonomously, at what cost, and who
-            is it waiting on? Hover any number for its exact definition.
+          <p className="mt-1 text-sm text-muted-foreground" data-testid="period">
+            {o
+              ? `Last ${o.window_days} days · updated ${ago(o.generated_at)}`
+              : "How fast, how reliably and at what cost the factory delivers."}
           </p>
         </div>
         <div
@@ -87,17 +90,95 @@ export default function OutcomesPage() {
       )}
       {o && (
         <>
-          <Kpis o={o} />
+          <Headline o={o} />
           <Waiting o={o} />
-          <TimeSplit o={o} />
-          <Weekly weeks={o.weekly ?? []} />
-          <Quality o={o} />
-          <Effort o={o} />
-          <ByWorkflow o={o} />
-          <Retired o={o} />
+          <Advanced>
+            <Kpis o={o} />
+            <TimeSplit o={o} />
+            <Weekly weeks={o.weekly ?? []} />
+            <Quality o={o} />
+            <Effort o={o} />
+            <ByWorkflow o={o} />
+            <Retired o={o} />
+          </Advanced>
+          <SimpleMore />
         </>
       )}
     </div>
+  );
+}
+
+// --------------------------------------------------------------- headline --
+/** UI-30: three numbers against the baselines this install recorded (vision G0); lower is better for all three. */
+function Headline({ o }: { o: Outcomes }) {
+  const b = o.baselines;
+  const versus = (now: number | null | undefined, base: number | null | undefined, fmt: (x: number) => string) => {
+    if (now == null) return { text: "not enough deliveries yet", tone: "muted" as const };
+    if (base == null) return { text: "no baseline recorded yet", tone: "muted" as const };
+    if (base === 0 && now === 0) return { text: `same as the baseline (${fmt(base)})`, tone: "ok" as const };
+    const better = now <= base;
+    const change = base ? Math.round((Math.abs(now - base) / base) * 100) : 100;
+    return {
+      text: `${better ? "better" : "worse"} than the baseline (${fmt(base)})${change ? `, ${change}%` : ""}`,
+      tone: better ? ("ok" as const) : ("warn" as const),
+    };
+  };
+  const rows = [
+    {
+      label: "Time to deliver a change",
+      value: duration(o.lead_time.median_s),
+      cmp: versus(o.lead_time.median_s, b?.lead_time_p50_s, (x) => duration(x)),
+      help: "The middle value (median) from asking for a change to having it delivered, waiting on people included.",
+    },
+    {
+      label: "Changes that failed or needed rescue",
+      value: pct(o.change_failure_rate),
+      cmp: versus(o.change_failure_rate, b?.change_failure_rate, (x) => pct(x)),
+      help: "Of the changes that finished, the share that failed or needed a person to rescue them.",
+    },
+    {
+      label: "Cost per delivered change",
+      value: usd(o.cost_per_delivery_usd),
+      cmp: versus(o.cost_per_delivery_usd, b?.cost_per_delivery_usd, (x) => usd(x)),
+      help: "All model spend in the period, failed changes included, divided by the changes delivered.",
+    },
+  ];
+  return (
+    <section className="grid gap-3 sm:grid-cols-3" aria-label="Headline numbers" data-testid="headline">
+      {rows.map((r) => (
+        <div key={r.label} className="grid gap-1 rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+            {r.label}
+            <Tip label={<span className="block max-w-72">{r.help}</span>} side="top">
+              <button className="help" aria-label={`How "${r.label}" is measured`}>
+                <HelpCircle className="size-3.5" />
+              </button>
+            </Tip>
+          </div>
+          <div className="text-3xl font-semibold tabular-nums tracking-tight">{r.value}</div>
+          <div className={cn("text-xs", r.cmp.tone === "ok" ? "text-ok" : r.cmp.tone === "warn" ? "text-warn" : "text-muted-foreground")}>
+            {r.cmp.text}
+          </div>
+        </div>
+      ))}
+      {b?.taken_at && (
+        <p className="m-0 text-xs text-muted-foreground sm:col-span-3">
+          Baseline recorded {ago(b.taken_at)} from {b.changes} finished changes.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** In Simple, one line says where the rest is (it is never hidden silently). */
+function SimpleMore() {
+  const { advanced } = useAdvanced();
+  if (advanced) return null;
+  return (
+    <p className="m-0 text-sm text-muted-foreground">
+      More detail (deliveries per week, autonomy, quality, where the time goes) appears with &ldquo;Show engineering
+      details&rdquo; in your menu.
+    </p>
   );
 }
 
@@ -155,6 +236,12 @@ function Kpis({ o }: { o: Outcomes }) {
             : `${usd(o.cost_total_usd)} spent in total`
         }
         help="All model spend of iterations started in this window (failed ones included) divided by deliveries, on the agent CLI's meter. With a model gateway, its own meter for the same calls is shown beside it: the two should agree."
+      />
+      <Stat
+        label="Fix loops per delivery"
+        value={o.fix_loops_per_delivery == null ? "—" : String(o.fix_loops_per_delivery)}
+        sub="times a change went back to be fixed"
+        help="How many times, on average, a delivered change looped back from a failed check to the developer before it passed."
       />
       <Stat
         label="Live apps at Level 3"
@@ -748,7 +835,7 @@ function Effort({ o }: { o: Outcomes }) {
               <td>median time</td>
               <td>tool calls</td>
               <td>denied</td>
-              <td title="Infrastructure failures retried in place (ADR-0043), with the time spent waiting">
+              <td title="Infrastructure failures retried in place, with the time spent waiting">
                 retries
               </td>
             </tr>

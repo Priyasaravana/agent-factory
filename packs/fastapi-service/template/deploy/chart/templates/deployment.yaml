@@ -27,6 +27,9 @@ spec:
         {{- include "app.labels" $ | nindent 8 }}
         app.kubernetes.io/component: {{ include "app.colorComponent" (dict "component" "api" "color" $color) }}
         app.kubernetes.io/color: {{ $color }}
+      {{- with $.Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
       {{- with $.Values.imagePullSecrets }}

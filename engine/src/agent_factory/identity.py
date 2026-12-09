@@ -27,6 +27,12 @@ PUBLIC_PATHS = {"/api/health", "/api/hooks/github"}
 UNPROVED_PATHS = {"/api/health"}
 PROOF_HEADER = "x-gateway-proof"
 PROOF_MIN_LENGTH = 32
+# the factory the signed-in account belongs to, asserted by the auth service through the gateway (UI plan, "Factory
+# scope"): only a shared shell sends it; a standalone install never does and always resolves to its own factory
+FACTORY_HEADER = "x-auth-factory"
+FACTORY_PATTERN = re.compile(r"[a-f0-9]{32}")
+# admin-only reads (the first ones): what the factory is set to is admin work, even to read (UI-44)
+ADMIN_READS = ("/api/factory-settings",)
 # the account's immutable id from the auth service (`X-Auth-Uid`, ADR-0052): opaque, short, no spaces
 UID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
@@ -98,7 +104,7 @@ def requires_admin(method: str, path: str) -> bool:
     moving a team repo to another source is admin work; everyone signed in can order, give feedback,
     operate runs and read everything."""
     if method in {"GET", "HEAD", "OPTIONS"}:
-        return False
+        return path.startswith(ADMIN_READS)
     return (
         path.startswith(("/api/workflows", "/api/skills", "/api/repo-sources"))
         or (path.startswith("/api/changes/") and path.endswith("/risk/approve"))
@@ -106,11 +112,21 @@ def requires_admin(method: str, path: str) -> bool:
     )
 
 
+def out_of_scope(asserted: str | None, own: str | None) -> bool:
+    """Whether a request is about another factory (pure). No assertion: the standalone install, always its own
+    factory. An assertion that isn't this factory's id, or isn't an id at all, is out of scope: everything answers
+    404, never 403, so a link into another factory doesn't confirm that anything exists there."""
+    if asserted is None:
+        return False
+    return not (FACTORY_PATTERN.fullmatch(asserted) and own and hmac.compare_digest(asserted, own))
+
+
 class IdentityMiddleware:
-    def __init__(self, app: Any, mode: str, proof: str | None = None) -> None:
+    def __init__(self, app: Any, mode: str, proof: str | None = None, factory_id: Any = None) -> None:
         if mode == "gateway" and not proof:
             raise GatewayProofError("gateway mode needs the gateway proof (identity.read_proof)")
         self.app, self.mode, self.proof = app, mode, proof or ""
+        self.factory_id = factory_id  # () -> this factory's id (telemetry §3a), read lazily
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http" or not scope["path"].startswith("/api"):
@@ -138,6 +154,12 @@ class IdentityMiddleware:
             # only the gateway sends it; a malformed one is a fault, never read as "no id" (which matches by name)
             await _deny(send, 401, "sign in required")
             return
+        asserted = headers.get(FACTORY_HEADER)
+        if path not in PUBLIC_PATHS and asserted is not None:
+            # roles are per factory: an admin of another factory is nobody here, and nothing here exists for them
+            if out_of_scope(asserted, self.factory_id() if self.factory_id is not None else None):
+                await _deny(send, 404, "not found")
+                return
         if path not in PUBLIC_PATHS:
             if not user or role not in {"admin", "member"}:
                 await _deny(send, 401, "sign in required")

@@ -18,7 +18,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from agent_factory_licensed import kms, siem
+from agent_factory_licensed import compliance, kms, siem
 from agent_factory_licensed import licence as _licence
 from agent_factory_licensed.siem import delivery
 
@@ -82,8 +82,20 @@ def _kms(reg: Any, live: _licence.Live) -> None:
     reg.provide(kms.SIGNER_NAME, kms.FEATURE, evidence_signer=kms.factory(live))
 
 
-# feature -> how it registers. Phase D adds compliance here.
-FEATURES: dict[str, Callable[[Any, _licence.Live], None]] = {"siem": _siem, "sso": _sso, "kms": _kms}
+def _compliance(reg: Any, live: _licence.Live) -> None:
+    # every render asks `live` first; the core verifies the seal before it hands the pack a folder
+    reg.provide(
+        "compliance-pack", compliance.FEATURE, report_pack=compliance.GatedPack(compliance.CompliancePack(), live)
+    )
+
+
+# feature -> how it registers
+FEATURES: dict[str, Callable[[Any, _licence.Live], None]] = {
+    "siem": _siem,
+    "sso": _sso,
+    "kms": _kms,
+    "compliance": _compliance,
+}
 
 
 class Enterprise:

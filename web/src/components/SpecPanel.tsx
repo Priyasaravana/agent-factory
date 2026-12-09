@@ -101,7 +101,7 @@ export default function SpecPanel({
         {review && (
           <span
             className={`pill ${review.passed ? "ok" : "bad"}`}
-            title="latest spec review of the change (ADR-0020)"
+            title="latest spec review of the change"
           >
             reviewed {review.implemented}/{review.total}
           </span>

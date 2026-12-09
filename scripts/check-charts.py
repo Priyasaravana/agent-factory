@@ -152,9 +152,113 @@ def check(chart: Path) -> list[str]:
     return problems
 
 
+FACTORY_CHART = ROOT / "deploy/helm/agent-factory"
+_DIGEST = "@sha256:" + "a" * 64
+
+
+def check_factory_chart() -> list[str]:
+    """The factory's own chart (phase E): renders with images by digest, refuses a tag alone, keeps one engine
+    (Recreate, one replica), keeps the data on uninstall, and lets only the gateway reach the engine and auth."""
+    sets = [f"images.{n}=ghcr.io/acme/agent-factory-{n}:v0.1.0{_DIGEST}" for n in ("factory", "auth", "web")]
+    args = ["template", "af", str(FACTORY_CHART), "--namespace", "factory"]
+    secrets = ["--set", "secrets.factory=factory-secrets", "--set", "secrets.auth=auth-secrets"]
+    out = run([*args, *[a for s in sets for a in ("--set", s)], *secrets])
+    if out.returncode:
+        return [f"factory chart: helm template failed: {out.stderr.strip()[-600:]}"]
+    docs = [d for d in yaml.safe_load_all(out.stdout) if isinstance(d, dict)]
+    problems: list[str] = []
+    by = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+    engine = by.get(("Deployment", "factory"))
+    if not engine or engine["spec"].get("replicas") != 1 or engine["spec"]["strategy"]["type"] != "Recreate":
+        problems.append("factory chart: the engine must be one replica, replaced with Recreate")
+    pvcs = [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
+    if len(pvcs) != 3 or any(p["metadata"].get("annotations", {}).get("helm.sh/resource-policy") != "keep" for p in pvcs):
+        problems.append("factory chart: every volume is kept on uninstall")
+    if ("NetworkPolicy", "agent-factory-ingress") not in by:
+        problems.append("factory chart: no NetworkPolicy keeping the engine and auth behind the gateway")
+    proof = by.get(("Secret", "agent-factory-gateway-proof"), {}).get("stringData", {})
+    if len(str(proof.get("secret", ""))) != 64:
+        problems.append("factory chart: the gateway proof is not 64 hex characters")
+    for name, uid in (("factory", 10001), ("auth", 10002)):
+        deployment = by.get(("Deployment", name))
+        if not deployment:
+            problems.append(f"factory chart: missing {name} Deployment")
+            continue
+        pod = deployment["spec"]["template"]["spec"]
+        nonroot_secrets = [v["secret"] for v in pod["volumes"] if "secret" in v]
+        if (
+            not nonroot_secrets
+            or pod.get("securityContext", {}).get("fsGroup") != uid
+            or any(s.get("defaultMode") != 0o440 for s in nonroot_secrets)
+        ):
+            problems.append(f"factory chart: {name}'s Secret volumes must be readable by its group only")
+    if engine:
+        app = next(c for c in engine["spec"]["template"]["spec"]["containers"] if c["name"] == "factory")
+        sc = app.get("securityContext", {})
+        if sc.get("runAsUser") != 10001 or sc.get("capabilities", {}).get("drop") != ["ALL"]:
+            problems.append("factory chart: the engine runs as uid 10001 with no capabilities")
+    tag_only = run([*args, "--set", "images.factory=ghcr.io/acme/agent-factory:v0.1.0", *[a for s in sets[1:] for a in ("--set", s)]])
+    if tag_only.returncode == 0:
+        problems.append("factory chart: an image without a digest rendered")
+    live = run([*args, *[a for s in sets for a in ("--set", s)], "--set", "factoryEnv.factory_mode=live"])
+    if live.returncode == 0 or "FACTORY_MODE=dry-run only" not in live.stderr:
+        problems.append("factory chart: live mode must be refused until sidecar isolation is verified")
+    lint = run(["lint", str(FACTORY_CHART), *[a for s in sets for a in ("--set", s)]])
+    if lint.returncode:
+        problems.append(f"factory chart: helm lint failed: {lint.stdout.strip()[-600:]}")
+    return problems
+
+
+COLLECTOR = ROOT / "cluster/charts/telemetry-collector"
+
+
+def check_collector() -> list[str]:
+    """The factory-owned telemetry collector chart (O4): rendered with the engine's own values, it keeps the
+    least-privilege profile (`telemetry.collector.chart_problems`); a tag without a digest fails the render."""
+    import json
+    import tempfile
+
+    from agent_factory.models import TelemetryEgress, TelemetrySettings
+    from agent_factory.telemetry import collector
+
+    t = TelemetrySettings(
+        mode="bundled",
+        endpoint="https://otlp.example.net",
+        credentials_ref="env://OTLP_TOKEN",
+        egress=TelemetryEgress(enforcement="cidr", cidrs=["203.0.113.0/24"]),
+    )
+    image = "otel/opentelemetry-collector-contrib:0.120.0@sha256:" + "a" * 64
+    vals = collector.values(
+        t, image=image, factory_id="f" * 32, product_id="p1", product_release=R, product_port=80,
+        metrics_path="/metrics", ns="app-t",
+    )  # fmt: skip
+    problems: list[str] = []
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
+        json.dump(vals, fh)
+        fh.flush()
+        out = run(["template", f"{R}-telemetry", str(COLLECTOR), "--namespace", "app-t", "-f", fh.name])
+        if out.returncode:
+            return [f"collector: helm template failed: {out.stderr.strip()[-600:]}"]
+        problems += [f"collector: {p}" for p in collector.chart_problems(out.stdout)]
+        lint = run(["lint", str(COLLECTOR), "-f", fh.name])
+        if lint.returncode:
+            problems.append(f"collector: helm lint failed: {lint.stdout.strip()[-600:]}")
+        vals["image"]["reference"] = "otel/opentelemetry-collector-contrib:latest"
+        fh.seek(0)
+        fh.truncate()
+        json.dump(vals, fh)
+        fh.flush()
+        if run(["template", f"{R}-telemetry", str(COLLECTOR), "-f", fh.name]).returncode == 0:
+            problems.append("collector: an image without a digest rendered")
+    return problems
+
+
 def main() -> int:
     charts = [Path(a) for a in sys.argv[1:]] or CHARTS
     problems = [p for chart in charts for p in check(chart)]
+    if not sys.argv[1:]:
+        problems += check_factory_chart()
+        problems += check_collector()
     for p in problems:
         print(f"FAIL {p}")
     print(f"{'FAILED' if problems else 'ok'}: {len(charts)} chart(s), {len(problems)} problem(s)")

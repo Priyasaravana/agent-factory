@@ -158,16 +158,24 @@ def main() -> int:
 
             step("outcomes")
             page.get_by_role("link", name="Insights").click()
-            expect(page.get_by_role("heading", name="Outcomes")).to_be_visible()
+            expect(page.get_by_role("heading", name="Insights")).to_be_visible()
+            expect(page.get_by_test_id("headline")).to_contain_text("Time to deliver a change")
+            expect(page.get_by_test_id("waiting")).to_contain_text("Nobody is blocking")
+            expect(page.get_by_test_id("kpis")).to_have_count(0)
+            page.get_by_role("button", name="User menu").click()
+            page.get_by_test_id("advanced-menu-item").click()
+            page.keyboard.press("Escape")
             kpis = page.get_by_test_id("kpis")
             expect(kpis).to_contain_text("Deliveries")
             # two delivered iterations, no unplanned human help
             expect(kpis.get_by_text("100%").first).to_be_visible()
-            expect(page.get_by_test_id("waiting")).to_contain_text("Nobody is blocking")
             quality = page.get_by_test_id("quality")
             expect(quality).to_contain_text("uncovered")  # pillars with no signals are never shown as 100%
             expect(quality.get_by_test_id("quality-by-app")).to_contain_text(title)
             page.screenshot(path=f"{SHOTS}/outcomes.png", full_page=True)
+            page.get_by_role("button", name="User menu").click()
+            page.get_by_test_id("advanced-menu-item").click()
+            page.keyboard.press("Escape")
             page.go_back()
 
             step("running it (J4): the watch, backups and upkeep panel")

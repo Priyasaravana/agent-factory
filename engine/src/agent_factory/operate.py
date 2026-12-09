@@ -201,6 +201,37 @@ def request_counts(text: str, counter: str, status_label: str = "status") -> tup
     return (total, errors) if found else None
 
 
+# the request series across the O5 migration (plans/telemetry-standards.md §4): the stable OpenTelemetry HTTP
+# histogram's `_count` from pack versions fastapi-service 1.4.0 / nextjs-web 1.8.0 on, the old counter before
+NEW_COUNTER = ("http_server_request_duration_seconds_count", "http_response_status_code")
+LEGACY_COUNTER = ("http_requests_total", "status")
+
+
+def request_series(
+    text: str, counter: str, status_label: str = "status"
+) -> tuple[tuple[float, float] | None, str | None]:
+    """(requests, server errors) and the series that answered (pure): the pack's own, else the legacy counter, so
+    a product still built from an earlier pack version keeps being judged while the factory runs the new one."""
+    counts = request_counts(text, counter, status_label)
+    if counts is not None:
+        return counts, counter
+    if (counter, status_label) != LEGACY_COUNTER:
+        legacy = request_counts(text, *LEGACY_COUNTER)
+        if legacy is not None:
+            return legacy, LEGACY_COUNTER[0]
+    return None, None
+
+
+def on_old_counter(samples: list[Any]) -> bool:
+    """Whether a product's latest reading that carried counters came from the legacy series (pure): it blocks
+    retiring the old counter (§4, version N+2)."""
+    for s in reversed(samples):
+        counter = getattr(s, "counter", None)
+        if counter:
+            return bool(counter == LEGACY_COUNTER[0])
+    return False
+
+
 # ---------------------------------------------------------------- incident --
 INCIDENT = "incident"  # ledger category of an availability breach
 

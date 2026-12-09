@@ -1754,7 +1754,12 @@ async def _deploy_for_validation(ctx: StationContext, ref: ImageRef) -> StationR
     res = await p.deploy.deploy(ctx, ref)
     if not res.ok:
         diag = await p.deploy.diagnostics(ctx)
-        return StationResult(StationOutcome.failed, res.summary, f"{res.detail}\n--- diagnostics ---\n{diag}")
+        return StationResult(
+            StationOutcome.failed,
+            res.summary,
+            f"{res.detail}\n--- diagnostics ---\n{diag}",
+            required=_foreign_egress(ctx),
+        )
     revision, digest = res.data.get("revision"), res.data.get("digest")
     v = ctx.change.validation
     assert v is not None  # noqa: S101 - set by the pipeline whenever ctx.slot is
@@ -1847,7 +1852,19 @@ async def _deployed(ctx: StationContext, res: StepResult, restorable: bool) -> t
         return StationResult(StationOutcome.passed, res.summary), res
     # diagnostics before anything else: a rollback (ADR-0046) would replace the failing pods
     diag = await p.deploy.diagnostics(ctx)
-    return StationResult(StationOutcome.failed, res.summary, f"{res.detail}\n--- diagnostics ---\n{diag}"), res
+    held = _foreign_egress(ctx)
+    return StationResult(
+        StationOutcome.failed, res.summary, f"{res.detail}\n--- diagnostics ---\n{diag}", required=held
+    ), res
+
+
+def _foreign_egress(ctx: StationContext) -> RequiredAction | None:
+    """Telemetry O4: an object the factory doesn't own widens the product's egress. The deploy held as a
+    person's decision; the change page says what to look at, and resume reads the cluster again."""
+    stop = ctx.stop
+    if stop is None or stop.rule != "foreign_egress":
+        return None
+    return RequiredAction(kind="foreign_egress", text=stop.why)
 
 
 async def promote(ctx: StationContext) -> StationResult:

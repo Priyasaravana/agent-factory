@@ -51,6 +51,15 @@ packs:
   # (and the nextjs-web blueprint) to keep the smaller image.
   - packs/nextjs-web
 
+# Products' telemetry (docs/planning/plans/telemetry-standards.md O4): the images the engine runs on a
+# product's cluster, pinned by digest (`scripts/pin-images.py --resolve --write` fills them in). Unset,
+# bundled mode and the live egress enforcement check refuse rather than pull a moving tag. An adapter
+# moves to supported_for_production once its live enforcement check passed on a real cluster (O7).
+telemetry:
+  collector_image: null
+  probe_image: null
+  supported_for_production: []
+
 # Blueprints say WHERE and HOW this install runs a pack: environment, node ports, scan commands,
 # minimum readiness level. A pack field set here as well overrides the pack's (recorded as evidence).
 blueprints:

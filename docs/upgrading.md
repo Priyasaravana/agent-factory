@@ -116,6 +116,30 @@ test. Configure the backend to ingest the records from one path.
 5. Restore the test stack's original `.env`, recreate the factory, and remove the disposable
    collector with `docker rm -f factory-telemetry-smoke`.
 
+## Verify telemetry O4–O6
+
+Products' telemetry ([ADR-0055](adr/0055-telemetry-egress-and-readback.md)): set up from the product page's
+**Telemetry** card, egress enforced by the engine and proved live at every deploy. Steps for the Mac (local kind)
+and one real cluster; the full live validation is O7 in [the plan](planning/plans/telemetry-standards.md).
+
+1. **Pin the cluster images once:** `python3 scripts/pin-images.py --resolve --write` fills
+   `telemetry.collector_image` and `telemetry.probe_image` in `.agent-factory/config.yaml` with digests (it needs
+   `docker buildx`). Commit that on a branch; `make upgrade`.
+2. **Bundled, debug exporter (local kind):** on a delivered product open Telemetry, choose **A collector for this
+   app**, leave the backend address empty, Save, then deliver an iteration. The change's evidence holds
+   `telemetry-egress.json` with every probe case refused (nothing leaves) and the deploy passes. **Test connection**
+   shows "Collector accepted ✓" and "debug exporter: nothing to verify".
+3. **A deliberately open policy fails the deploy:** `kubectl -n app-<slug> apply` a NetworkPolicy that allows all
+   egress (no Helm annotations). The next deploy holds with "something the factory doesn't own widens the app's
+   egress", names it, and doesn't delete it. Delete it yourself, then Resume.
+4. **Bundled to a real backend** (e.g. a Grafana Cloud stack): backend address, a token reference
+   (`env://GRAFANA_OTLP_TOKEN`, value in `.secrets/`), a mechanism this cluster offers (kind: `cidr` with the
+   backend's published ranges, or `unenforced` acknowledged), and under "Check delivery" `grafana-cloud`, the Logs
+   URL and a read-token reference scoped to that stack. Deliver, then Test connection: "Verified at destination".
+   Revoke the backend token: the next test still shows "Collector accepted ✓" and names the backend hop.
+5. **Old counter:** `curl -s localhost:8080/api/operations/old-counter` lists products still built from
+   fastapi-service < 1.4.0 / nextjs-web < 1.8.0; it empties as they get an upkeep change.
+
 ## Version notes
 - **Logs, metrics and traces on open standards (telemetry O1–O3, 2026-11-28).** No reset, nothing required. The factory's log lines are now JSON on the log contract (`engine/src/agent_factory/schemas/telemetry/log-record.v1.json`, the OpenTelemetry log data model: `timestamp`, `severity_text`, `body`, `trace_id`, `resource`, `attributes`), so a script that greps the old text lines needs updating (`docker compose logs --no-log-prefix factory | jq -r .body`). `GET /api/metrics` serves the factory's own Prometheus metrics to a signed-in caller (scrape it with an API token). Traces (change → station → agent call → tool call, `gen_ai.*`) are exported only when you set `OTEL_EXPORTER_OTLP_ENDPOINT` on the factory; logs also go over OTLP only with `AGENT_FACTORY_LOGS_INGEST=otlp` (the default, `cluster-agent`, keeps them on stdout only). Everything exported passes the redaction boundary first. New products are built from **fastapi-service 1.3.0** and **nextjs-web 1.7.0**, whose logs follow the same contract (`TELEMETRY_LOGS_INGEST` in the app); products built before keep their old log format until a change moves them on. Each sealed evidence manifest now names the change's `telemetry.trace_id`.
 - **Tokens as files, and GitHub App tokens (S-06, 2026-11-25).** Tokens no longer need to sit in `.env`: `env://NAME` also reads the file `NAME_FILE` names, and compose mounts `.secrets/` read-only at `/run/secrets` in the factory. Your current `NAME=<value>` lines keep working. To move them: `make secrets-files` (it writes `.secrets/<name>` files, 0600, puts `NAME_FILE=/run/secrets/<name>` in `.env`, and keeps the old `.env` in `backups/`; on Linux also `sudo chown -R 10001 .secrets`), then `make upgrade`, check publishing and a PR still work, and delete the backup. Better still, a GitHub App: see `.env.example` ("GitHub App instead of long-lived tokens").
