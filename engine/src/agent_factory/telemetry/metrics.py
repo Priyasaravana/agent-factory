@@ -112,7 +112,10 @@ class FactoryMetrics:
             registry=r,
         )
         self.agent_cost = Counter(
-            "agent_factory_agent_cost_usd", "Agent spend on the agent CLI's meter, US dollars", ["model"], registry=r
+            "agent_factory_agent_cost_usd",
+            "Agent spend on the factory's meter (its price book), US dollars",
+            ["model"],
+            registry=r,
         )
         self.agent_tokens = Counter(
             "agent_factory_agent_tokens", "Agent tokens, by model and type", ["model", "type"], registry=r

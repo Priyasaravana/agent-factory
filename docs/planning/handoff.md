@@ -24,6 +24,24 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   live-mode tests never depend on the machine having Docker (they had failed off CI and slept through real backoff).
   mypy baseline re-recorded (3 fixed). Still open from this pass: Docker layer caching in CI `images` (23 min, the
   slowest job), stand-ins for Cloud KMS and Key Vault, and polling Splunk's indexer acknowledgements.
+- **More than one model, merged in #241 (2026-12-12)** (built 2026-12-02 from main `4f556a9`;
+  [ADR-0059](../adr/0059-multi-model-routing.md), proposed). Code map: `model_routing.py` (pure: `effective`, `chain_for`,
+  `fails_over`, `next_model`, `second_opinions`, `errors`, `merge_reviews`, `parse_override`), `config.ModelRoutingConfig`
+  (validated at load), `StationContext.routing` / `agent(model=…)` (failover loop, `model_failover` events,
+  `last_model`), `stations._second_opinions` (code-review), actions `get_model_routing` / `set_model_routing` (admin
+  through `identity.requires_admin`; override in `meta.model_routing`), `web/src/components/ModelRouting.tsx` on the
+  Integrations page, `FakeAgentRunner.model_fail` / `review_findings`. Tests: `engine/tests/test_model_routing.py`.
+  **Live check (Saravana):** turn it on with `judgment: [opus, sonnet]`, run a product while Opus is out of quota and
+  see `model_failover` events instead of a pause; then a `gpt-5` second opinion through the litellm gateway.
+- **Cost by model and vendor, same branch** ([ADR-0060](../adr/0060-cost-by-model-and-vendor.md), proposed). Code map:
+  `pricing.py` (pure: `Price`, `SHIPPED`/`SHIPPED_AS_OF`, `normalise`, `from_config`, `from_litellm`, `book`,
+  `book_from`, `price_call`, `estimate`), `config.ModelPrice` / `model_prices`, `LiteLLMGateway._read_prices`
+  (`/model/info`) and `Preflight._keep_gateway_prices` (`meta.model_prices_gateway`), `StationContext.prices` and the
+  re-pricing before `_charge`, `observe.AgentCall` (`tier`, `pricing`), `overview.delivered_new`, actions
+  `get_cost_estimate` / `estimate_costs`, the Cost section of `ModelRouting.tsx`. Tests: `engine/tests/test_pricing.py`.
+  **Live check (Saravana):** with the gateway on, open Integrations → Models and check the price table shows Gemini
+  (or any `model_list` entry) with source "gateway"; after one live product, compare the estimate with its recorded cost.
+
 - **Review update (2026-12-02):** Helm gives each service group access to its Secret mounts. The release rehearsal uses the verified published digests and the factory runtime user.
 - The Helm preview accepts practice mode. Live mode needs a verified isolation boundary for the Docker sidecar.
 - **Phase E, release readiness, on `feat/phase-e-release-readiness`** (2026-12-02; proposals flagged in the PR).

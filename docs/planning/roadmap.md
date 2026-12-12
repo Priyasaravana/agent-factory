@@ -939,6 +939,15 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
   transit, rotation and rewrap), an offline post-quantum recovery key (`recovery.py`: X25519 + ML-KEM-768),
   `agent-factory keys`, scrypt at OWASP cost with stored parameters (S-14 in part), crypto and encoding rules for
   generated products in the `security-pillar` skill. Tests: `engine/tests/test_envelope.py`, `auth/tests/test_auth.py`.
+- `feat/multi-model-routing` (2026-12-02, asked for by Saravana 2026-12-02; outside phases A–E, its place before
+  v0.1.0 is his call): [ADR-0059](../adr/0059-multi-model-routing.md) (proposed), more than one model. Off by default;
+  failover chains per tier for failures that lie with the model, station pins, second opinions on the code review
+  (merged and judged by the engine), and an admin switch at runtime (Integrations page, `PUT /api/model-routing`).
+  Same branch, 2026-12-02 (asked for by Saravana): [ADR-0060](../adr/0060-cost-by-model-and-vendor.md) (proposed),
+  cost by model and vendor: a price book (config rates, the gateway's LiteLLM prices, Anthropic's dated list), every
+  call priced by the model that ran it, and a what-if estimate per model mix on the Models card.
+  **Left:** a live run with a real failover (a spent Opus window falling to Sonnet) and a non-Claude second opinion
+  through the gateway, and checking the gateway's prices arrive (Saravana).
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
