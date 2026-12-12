@@ -10,7 +10,7 @@ model_list:
       # api_key mode: the only copy of the provider key. Unset in subscription mode,
       # where each request carries the agent's own login instead.
       api_key: os.environ/ANTHROPIC_API_KEY
-  # Other providers for multi-model routing (ADR-0055: `model_routing` chains, pins and second
+  # Other providers for multi-model routing (ADR-0059: `model_routing` chains, pins and second
   # opinions name these model_name values). Their keys live only here, like Anthropic's.
   # - model_name: gpt-5
   #   litellm_params: {model: openai/gpt-5, api_key: os.environ/OPENAI_API_KEY}

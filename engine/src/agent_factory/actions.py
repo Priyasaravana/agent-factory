@@ -435,7 +435,7 @@ def _proposed_routing(f: Factory, body: ModelRoutingInput) -> tuple[dict[str, An
 
 
 def _cost_estimate(f: Factory, override: dict[str, Any] | None) -> CostEstimateView:
-    """ADR-0056: the recent new products' tokens, re-priced on the models `override` would use."""
+    """ADR-0060: the recent new products' tokens, re-priced on the models `override` would use."""
     from agent_factory import model_routing as mr
     from agent_factory import overview, pricing
     from agent_factory.outcomes import gather_deliveries
@@ -494,7 +494,7 @@ def _cost_estimate(f: Factory, override: dict[str, Any] | None) -> CostEstimateV
 
 @action(
     "get_cost_estimate",
-    "What a new product costs with the models in force (ADR-0056): recent new products' tokens per "
+    "What a new product costs with the models in force (ADR-0060): recent new products' tokens per "
     "station, priced by model and vendor from the price book (config, gateway, shipped list prices)",
     "GET",
     "/api/cost-estimate",
@@ -508,7 +508,7 @@ async def get_cost_estimate(f: Factory) -> CostEstimateView:
 
 @action(
     "estimate_costs",
-    "What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing "
+    "What a new product would cost with proposed model routing (ADR-0060), before saving it: nothing "
     "is changed. The body is the same as a model routing change",
     "POST",
     "/api/cost-estimate",
@@ -526,7 +526,7 @@ async def estimate_costs(f: Factory, body: ModelRoutingInput) -> CostEstimateVie
 
 @action(
     "get_model_routing",
-    "Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second "
+    "Model routing (ADR-0059): the master switch, failover chains per tier, station pins and second "
     "opinions, as configured and as changed by an admin, with the chain each tier uses now",
     "GET",
     "/api/model-routing",

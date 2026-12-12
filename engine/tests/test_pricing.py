@@ -1,4 +1,4 @@
-"""Cost by model and vendor (ADR-0056): the price book (config over gateway over shipped list prices),
+"""Cost by model and vendor (ADR-0060): the price book (config over gateway over shipped list prices),
 every agent call priced from it, and the estimate of a new product with the models in force."""
 
 from __future__ import annotations

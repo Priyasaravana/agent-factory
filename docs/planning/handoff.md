@@ -5,7 +5,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 
 ## Current state (2026-12-02)
 - **More than one model, in review on `feat/multi-model-routing`** (2026-12-02, from main `4f556a9`;
-  [ADR-0055](../adr/0055-multi-model-routing.md), proposed). Code map: `model_routing.py` (pure: `effective`, `chain_for`,
+  [ADR-0059](../adr/0059-multi-model-routing.md), proposed). Code map: `model_routing.py` (pure: `effective`, `chain_for`,
   `fails_over`, `next_model`, `second_opinions`, `errors`, `merge_reviews`, `parse_override`), `config.ModelRoutingConfig`
   (validated at load), `StationContext.routing` / `agent(model=…)` (failover loop, `model_failover` events,
   `last_model`), `stations._second_opinions` (code-review), actions `get_model_routing` / `set_model_routing` (admin
@@ -13,7 +13,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   Integrations page, `FakeAgentRunner.model_fail` / `review_findings`. Tests: `engine/tests/test_model_routing.py`.
   **Live check (Saravana):** turn it on with `judgment: [opus, sonnet]`, run a product while Opus is out of quota and
   see `model_failover` events instead of a pause; then a `gpt-5` second opinion through the litellm gateway.
-- **Cost by model and vendor, same branch** ([ADR-0056](../adr/0056-cost-by-model-and-vendor.md), proposed). Code map:
+- **Cost by model and vendor, same branch** ([ADR-0060](../adr/0060-cost-by-model-and-vendor.md), proposed). Code map:
   `pricing.py` (pure: `Price`, `SHIPPED`/`SHIPPED_AS_OF`, `normalise`, `from_config`, `from_litellm`, `book`,
   `book_from`, `price_call`, `estimate`), `config.ModelPrice` / `model_prices`, `LiteLLMGateway._read_prices`
   (`/model/info`) and `Preflight._keep_gateway_prices` (`meta.model_prices_gateway`), `StationContext.prices` and the

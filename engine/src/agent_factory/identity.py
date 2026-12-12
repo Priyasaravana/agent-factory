@@ -94,7 +94,7 @@ def current_identity() -> Identity:
 
 def requires_admin(method: str, path: str) -> bool:
     """Changing workflows, the skills library, the repository sources (ADR-0047: which credentials
-    reach which repos) or model routing (ADR-0055: which models every agent uses), approving a risky
+    reach which repos) or model routing (ADR-0059: which models every agent uses), approving a risky
     change (ADR-0027), naming a product's owner (principle 7) and moving a team repo to another
     source is admin work; everyone signed in can order, give feedback, operate runs and read
     everything."""

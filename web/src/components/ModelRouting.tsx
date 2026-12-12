@@ -126,7 +126,7 @@ function Chain({ models }: { models: string[] }) {
   );
 }
 
-/** Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second
+/** Model routing (ADR-0059): the master switch, failover chains per tier, station pins and second
  * opinions. Everyone sees what is in force; admins change it, from the next agent call. */
 export function ModelRoutingCard() {
   const qc = useQueryClient();
@@ -326,7 +326,7 @@ export function ModelRoutingCard() {
   );
 }
 
-/** Cost by model and vendor (ADR-0056): each model's price and where it comes from, and what a new
+/** Cost by model and vendor (ADR-0060): each model's price and where it comes from, and what a new
  * product costs with the settings on screen, beside the settings in force. */
 function Costs({ estimate, current }: { estimate?: Estimate; current?: Estimate }) {
   if (!estimate) return null;

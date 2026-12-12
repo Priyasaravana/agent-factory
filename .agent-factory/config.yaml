@@ -202,7 +202,7 @@ model_gateway:
   # key_minutes: 180              # a virtual key's lifetime if it is never revoked
 
 # ---------------------------------------------------------------------------
-# More than one model (docs/adr/0055-multi-model-routing.md). Off: one model per tier,
+# More than one model (docs/adr/0059-multi-model-routing.md). Off: one model per tier,
 # as above. On: a model that is down, overloaded, refusing its key or out of quota hands
 # the call to the next in its tier's chain; stations can be pinned to a tier or model;
 # a second model can review each change too (the engine merges and judges). Admins can
@@ -224,7 +224,7 @@ model_routing:
     models: []                    # e.g. [sonnet] or [gpt-5] behind the gateway
     mode: strict                  # strict: any model's blocker blocks; advisory: kept as minor
 
-# What each model costs (docs/adr/0056-cost-by-model-and-vendor.md), USD per million tokens.
+# What each model costs (docs/adr/0060-cost-by-model-and-vendor.md), USD per million tokens.
 # Every agent call is priced by the model that ran it: these rates first, then the model
 # gateway's (LiteLLM knows most vendors' prices for the models in its model_list), then
 # Anthropic's list prices shipped with the factory. Set a rate here for a negotiated

@@ -47,14 +47,14 @@ class FakeAgentRunner:
     # what each role suggests as next features after a delivery (roadmap J2), by role; the default:
     # two features from the architect, one improvement from the designer
     suggestions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    # what a model's calls end with, in turn, before it works (ADR-0055: failover between models);
+    # what a model's calls end with, in turn, before it works (ADR-0059: failover between models);
     # e.g. {"opus": ["API Error: 529 overloaded_error"]}, or "rate_limited" for a usage-limit refusal
     model_fail: dict[str, list[str]] = field(default_factory=dict)
     # findings a spec review on a given model adds, call by call (a second opinion that disagrees,
-    # ADR-0055); e.g. {"gpt-5": [[{"severity": "blocker", "message": "...", "file": "app/main.py"}]]}
+    # ADR-0059); e.g. {"gpt-5": [[{"severity": "blocker", "message": "...", "file": "app/main.py"}]]}
     review_findings: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
     # tokens each successful call on a model reports, with the CLI's own figure as `cost_usd`
-    # (ADR-0056: the factory re-prices them); e.g. {"gemini-2.5-pro": {"input": 1e6, "output": 1e5}}
+    # (ADR-0060: the factory re-prices them); e.g. {"gemini-2.5-pro": {"input": 1e6, "output": 1e5}}
     usage: dict[str, dict[str, float]] = field(default_factory=dict)
     calls: list[AgentRequest] = field(default_factory=list)
     _risky_state: str = "pending"  # pending -> written -> removed

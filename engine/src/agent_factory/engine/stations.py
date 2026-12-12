@@ -163,7 +163,7 @@ class StationContext:
     # the Helm release this station's deploy steps act on instead of production's: the change's
     # temporary validation environment (ADR-0046 slice 2, `validation.slot`); None: production
     slot: str | None = None
-    # the model the last agent call ended on (after any failover, ADR-0055)
+    # the model the last agent call ended on (after any failover, ADR-0059)
     last_model: str | None = None
 
     @property
@@ -244,13 +244,13 @@ class StationContext:
         return [*names, *extra] if handler in STACK_SKILL_HANDLERS else names
 
     def routing(self) -> model_routing.Routing:
-        """The model routing in force for this call (ADR-0055): the config with the admin's runtime
+        """The model routing in force for this call (ADR-0059): the config with the admin's runtime
         override on top. Read at every agent call, so flipping the switch applies to the next call."""
         override = model_routing.parse_override(self.store.get_meta(model_routing.META_KEY))
         return model_routing.effective(self.cfg.model_routing, override)
 
     def prices(self) -> dict[str, pricing.Price]:
-        """The price book in force (ADR-0056): the config's rates, the gateway's, the shipped list."""
+        """The price book in force (ADR-0060): the config's rates, the gateway's, the shipped list."""
         return pricing.book_from(self.cfg.model_prices, self.store.get_meta(pricing.GATEWAY_META))
 
     def handler(self) -> str | None:
@@ -471,7 +471,7 @@ class StationContext:
     ) -> AgentResult:
         """Run the station's agent, or `spec` instead: a second agent inside the same station (the
         designer after the architect, ADR-0044 §4), with its own call record and the same grant.
-        `model` runs it on that model alone (a second opinion, ADR-0055); else the station's chain:
+        `model` runs it on that model alone (a second opinion, ADR-0059); else the station's chain:
         one model with routing off, the primary then its fallbacks with it on."""
         spec = spec or self.spec
         routing = self.routing()
@@ -2678,7 +2678,7 @@ Each finding names the file and says what to change."""
 async def _second_opinions(
     ctx: StationContext, prompt: str, ids: list[str], report: dict[str, Any], verdict: Any
 ) -> tuple[dict[str, Any], Any, dict[str, Any]]:
-    """Other models review the same change (ADR-0055); the engine merges and judges the merge.
+    """Other models review the same change (ADR-0059); the engine merges and judges the merge.
 
     A second opinion only ever adds: one that can't be had (a limit, an error, an incomplete
     report) is recorded and left out, and the primary's complete review stands."""

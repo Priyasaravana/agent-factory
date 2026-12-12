@@ -1,4 +1,4 @@
-"""What a model costs, by model and vendor (ADR-0056), and what a product will cost with the models
+"""What a model costs, by model and vendor (ADR-0060), and what a product will cost with the models
 in force (pure).
 
 Every agent call reports its tokens per model (`AgentResult.usage`: input, output, cache reads,

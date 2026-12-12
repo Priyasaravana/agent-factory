@@ -1,4 +1,4 @@
-"""Multi-model routing (ADR-0055): no single model is a single point of failure, and a second
+"""Multi-model routing (ADR-0059): no single model is a single point of failure, and a second
 model can check the first one's judgement.
 
 Off by default. With the switch off every agent call gets one model, exactly as before:

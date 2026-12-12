@@ -116,14 +116,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
-         * @description What a new product costs with the models in force (ADR-0056): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
+         * What a new product costs with the models in force (ADR-0060): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
+         * @description What a new product costs with the models in force (ADR-0060): recent new products' tokens per station, priced by model and vendor from the price book (config, gateway, shipped list prices)
          */
         get: operations["get_cost_estimate"];
         put?: never;
         /**
-         * What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change
-         * @description What a new product would cost with proposed model routing (ADR-0056), before saving it: nothing is changed. The body is the same as a model routing change
+         * What a new product would cost with proposed model routing (ADR-0060), before saving it: nothing is changed. The body is the same as a model routing change
+         * @description What a new product would cost with proposed model routing (ADR-0060), before saving it: nothing is changed. The body is the same as a model routing change
          */
         post: operations["estimate_costs"];
         delete?: never;
@@ -140,8 +140,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
-         * @description Model routing (ADR-0055): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         * Model routing (ADR-0059): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
+         * @description Model routing (ADR-0059): the master switch, failover chains per tier, station pins and second opinions, as configured and as changed by an admin, with the chain each tier uses now
          */
         get: operations["get_model_routing"];
         /**
@@ -3186,7 +3186,7 @@ export interface components {
         };
         /**
          * CostEstimateView
-         * @description What a new product costs with these models (ADR-0056): the tokens this factory's recent new
+         * @description What a new product costs with these models (ADR-0060): the tokens this factory's recent new
          *     products used, station by station, priced on the models the routing gives each station.
          */
         CostEstimateView: {
@@ -4440,7 +4440,7 @@ export interface components {
         };
         /**
          * ModelRoutingInput
-         * @description An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+         * @description An admin's change to model routing (ADR-0059). A field left out keeps its current value;
          *     `reset` drops every runtime change and goes back to the config's `model_routing`.
          */
         ModelRoutingInput: {

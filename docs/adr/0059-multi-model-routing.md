@@ -1,4 +1,4 @@
-# ADR-0055: More than one model: failover chains, station pins and second opinions
+# ADR-0059: More than one model: failover chains, station pins and second opinions
 
 **Status:** proposed · 2026-12-02 (asked for by Saravana 2026-12-02: "multiple models in the factory workflow to avoid
 a single point of failure, and different models engaged for a better outcome, with a control switch to turn it on and

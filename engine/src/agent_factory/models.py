@@ -364,7 +364,7 @@ class Change(BaseModel):
     pause: Pause | None = None  # paused_limits: what it waits on and whether the time is known (UX-18)
     summary: str | None = None
     outcome: Outcome | None = None  # accepted or closed by a person (J2); None: neither yet
-    # model spend on two meters (L-5): the factory's price of each call (its price book, ADR-0056),
+    # model spend on two meters (L-5): the factory's price of each call (its price book, ADR-0060),
     # and, with a model gateway (ADR-0036), the gateway's, which its per-call cap is enforced on
     cost_usd: float = 0.0
     gateway_spend_usd: float = 0.0
@@ -2376,7 +2376,7 @@ class SecondOpinionInput(BaseModel):
 
 
 class ModelRoutingInput(BaseModel):
-    """An admin's change to model routing (ADR-0055). A field left out keeps its current value;
+    """An admin's change to model routing (ADR-0059). A field left out keeps its current value;
     `reset` drops every runtime change and goes back to the config's `model_routing`."""
 
     enabled: bool | None = None
@@ -2429,7 +2429,7 @@ class CostRow(BaseModel):
 
 
 class CostEstimateView(BaseModel):
-    """What a new product costs with these models (ADR-0056): the tokens this factory's recent new
+    """What a new product costs with these models (ADR-0060): the tokens this factory's recent new
     products used, station by station, priced on the models the routing gives each station."""
 
     mode: str

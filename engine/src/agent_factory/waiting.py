@@ -9,7 +9,7 @@ Pure. Three rules that keep a pause or a budget hold honest about what it is wai
    back off (2, 4, 8, 16, 30 minutes) and stop after `MAX_THROTTLES` pauses in a row: then a person
    looks, rather than the factory waking forever.
 2. **Two meters (L-5).** The factory prices each call itself (`cost_usd`: its price book by model and
-   vendor, ADR-0056; the agent CLI's own figure only for a model the book doesn't know);
+   vendor, ADR-0060; the agent CLI's own figure only for a model the book doesn't know);
    with a gateway (ADR-0036) the gateway prices it too (`spend_usd`), and the gateway's figure is the
    one its per-call cap is enforced on. A change records both; neither is silently taken for the
    other. `disagree` says when they are far enough apart that a forecast on one is not a forecast on

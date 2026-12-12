@@ -552,7 +552,7 @@ class ModelGatewayConfig(BaseModel):
 
 
 class SecondOpinionConfig(BaseModel):
-    """Judging stations reviewed again by other models (ADR-0055); the engine merges the reports."""
+    """Judging stations reviewed again by other models (ADR-0059); the engine merges the reports."""
 
     enabled: bool = False
     stations: list[str] = Field(default_factory=lambda: ["code-review"])  # station ids or handlers
@@ -561,7 +561,7 @@ class SecondOpinionConfig(BaseModel):
 
 
 class ModelPrice(BaseModel):
-    """One model's price (ADR-0056), USD per million tokens. Wins over the gateway's and the shipped
+    """One model's price (ADR-0060), USD per million tokens. Wins over the gateway's and the shipped
     list prices: a negotiated rate, a vendor the gateway doesn't price, a local model at 0."""
 
     input: float = Field(ge=0)
@@ -572,7 +572,7 @@ class ModelPrice(BaseModel):
 
 
 class ModelRoutingConfig(BaseModel):
-    """Several models per tier, so no one model is a single point of failure (ADR-0055).
+    """Several models per tier, so no one model is a single point of failure (ADR-0059).
 
     Off by default: one model per tier (`models:`), as before. An admin can flip the switches and
     change the chains at runtime (`PUT /api/model-routing`); this section is the starting point."""
@@ -653,9 +653,9 @@ class FactoryConfig(BaseModel):
     checks: ChecksConfig = ChecksConfig()
     # where agents reach the model (ADR-0036): direct, or a gateway with a virtual key per call
     model_gateway: ModelGatewayConfig = ModelGatewayConfig()
-    # more than one model (ADR-0055): failover chains per tier, station pins, second opinions
+    # more than one model (ADR-0059): failover chains per tier, station pins, second opinions
     model_routing: ModelRoutingConfig = ModelRoutingConfig()
-    # model -> price (USD / MTok) over the gateway's and the shipped list prices (ADR-0056)
+    # model -> price (USD / MTok) over the gateway's and the shipped list prices (ADR-0060)
     model_prices: dict[str, ModelPrice] = Field(default_factory=dict)
     # org roles a station may name as its owner, besides the built-in ones (ADR-0037):
     # product-owner, tech-lead, security, qa. Id -> title, e.g. {release-manager: Release manager}

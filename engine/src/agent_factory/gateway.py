@@ -223,7 +223,7 @@ class LiteLLMGateway:
         self.http = http or urllib_http
         self.state = Readiness("unknown", ["not checked yet"])
         self.change_spend: dict[str, float] = {}  # reported cost per change, for the change budget
-        # LiteLLM's `/model/info` as last read (ADR-0056: the price of each model it serves), or None
+        # LiteLLM's `/model/info` as last read (ADR-0060: the price of each model it serves), or None
         self.model_info: dict[str, Any] | None = None
 
     def _admin(self) -> dict[str, str]:
@@ -258,7 +258,7 @@ class LiteLLMGateway:
         return self.state
 
     async def _read_prices(self) -> None:
-        """What each served model costs (ADR-0056), from LiteLLM's cost map. A failure keeps the
+        """What each served model costs (ADR-0060), from LiteLLM's cost map. A failure keeps the
         last prices read: pricing falls back, it never stops a call."""
         try:
             status, body = await self.http("GET", self._url("/model/info"), self._admin(), None)

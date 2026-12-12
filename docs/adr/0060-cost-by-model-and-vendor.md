@@ -1,12 +1,12 @@
-# ADR-0056: Cost by model and vendor: a price book, every call priced from it, and estimates
+# ADR-0060: Cost by model and vendor: a price book, every call priced from it, and estimates
 
 **Status:** proposed · 2026-12-02 (asked for by Saravana 2026-12-02: "good cost estimation based on the model and
-vendor: if I use Gemini it should pick the cost model accordingly"). Follows ADR-0055 (more than one model) on the
-same branch. Number taken after ADR-0055; it may need a bump if another branch takes 0056 first.
+vendor: if I use Gemini it should pick the cost model accordingly"). Follows ADR-0059 (more than one model) on the
+same branch. Number taken after ADR-0059; it may need a bump if another branch takes 0056 first.
 
 ## Context
 A change's cost had two meters (L-5): the agent CLI's own price of each call, and with the model gateway (ADR-0036)
-the gateway's. The CLI only knows Claude's prices. Once ADR-0055 lets a station run on Gemini, GPT, DeepSeek or a
+the gateway's. The CLI only knows Claude's prices. Once ADR-0059 lets a station run on Gemini, GPT, DeepSeek or a
 local model through the gateway, the CLI's figure for that call is wrong (priced as if it were Claude, or not at
 all). The gateway's meter is right but exists only in `litellm` mode, and neither could say *in advance* what a
 product would cost on a different mix of models. The estimate under Create is the mean of what recent products cost,
@@ -36,7 +36,7 @@ so it can't answer "what if the developer ran on Gemini?".
 3. **An estimate per model mix.** `GET /api/cost-estimate` (the routing in force) and `POST /api/cost-estimate` (a
    proposed routing, nothing saved; a member action) take the tokens the window's delivered new products used,
    station by station (the same cohort as the estimate under Create, `overview.delivered_new`), and price each
-   station's mean tokens on the model ADR-0055's `chain_for` would give it now; second opinions add the review's
+   station's mean tokens on the model ADR-0059's `chain_for` would give it now; second opinions add the review's
    tokens once per extra model; failover isn't priced (it runs only when the primary can't). The answer lists
    every model in play with its price and where the price came from, the recorded cost of the same products for
    comparison, and says when a model has no price (incomplete). Other vendors' tokenizers count a little

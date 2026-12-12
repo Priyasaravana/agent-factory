@@ -1,4 +1,4 @@
-"""Multi-model routing (ADR-0055): failover chains per tier, station pins, second opinions, and the
+"""Multi-model routing (ADR-0059): failover chains per tier, station pins, second opinions, and the
 admin's runtime switch. Off by default: one model per tier, exactly as before."""
 
 from __future__ import annotations

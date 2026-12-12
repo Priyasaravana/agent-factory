@@ -184,7 +184,7 @@ class Preflight:
         )
 
     def _keep_gateway_prices(self) -> None:
-        """The gateway's model prices (ADR-0056) into the state DB, where pricing reads them."""
+        """The gateway's model prices (ADR-0060) into the state DB, where pricing reads them."""
         import json
 
         from agent_factory import pricing
