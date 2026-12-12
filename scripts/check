@@ -9,6 +9,7 @@
 #   scripts/check test [ARGS]      engine pytest; ARGS go to pytest (files, -k, --lf, ...)
 #   scripts/check auth             auth lint + tests
 #   scripts/check licensed         licensed/ lint + tests (the enterprise edition, ADR-0051)
+#   scripts/check standins         licensed/ against Keycloak, Vector and moto (scripts/standins.sh; Linux, Java 21)
 #   scripts/check lint             ruff check + ruff format --check (engine and auth)
 #   scripts/check mypy             mypy, showing only errors not in engine/.mypy-baseline.txt
 #   scripts/check mypy-baseline    re-record the baseline (only after fixing old errors)
@@ -63,9 +64,11 @@ pytest_failure() {
   grep -qE '^=+ (FAILURES|ERRORS) =+' "$log" || tail -n "$TAIL" "$log"
 }
 
-step_test() {  # engine pytest; extra args pass through
+step_test() {  # engine pytest; extra args pass through. The whole suite runs in parallel (pytest-xdist).
   local name="${STEP_NAME:-test}" before=$status
-  if run "$name" engine "${PYTEST[@]}" "$@"; then
+  local par=()
+  [ "$#" -eq 0 ] && par=(-n auto)
+  if run "$name" engine "${PYTEST[@]}" "${par[@]}" "$@"; then
     ok "$name" "$(summary "$name")"
   elif [ "$LAST_RC" -eq 5 ]; then
     status=$before; echo 0 > "$OUT/$name.rc"; ok "$name" "no tests selected"
@@ -90,6 +93,14 @@ step_licensed() {
     ok licensed "$(summary licensed)"
   else
     fail licensed "$(summary licensed)"; pytest_failure licensed
+  fi
+}
+
+step_standins() {
+  if run standins . scripts/standins.sh test --no-header -rfE --tb=short; then
+    ok standins "$(summary standins)"
+  else
+    fail standins "$(summary standins)"; pytest_failure standins
   fi
 }
 
@@ -218,6 +229,7 @@ case "$cmd" in
   test)     step_test "$@" ;;
   auth)     step_auth ;;
   licensed) step_licensed ;;
+  standins) step_standins ;;
   lint)     step_lint ;;
   mypy)     step_mypy ;;
   mypy-baseline) step_mypy_baseline ;;
