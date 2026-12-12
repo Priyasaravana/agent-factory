@@ -41,12 +41,14 @@ jobs:
           echo "ENTERPRISE=ghcr.io/$owner/agent-factory-enterprise:$tag" >> "$GITHUB_ENV"
           echo "AUTH_CORE=ghcr.io/$owner/agent-factory-auth:$tag" >> "$GITHUB_ENV"
           echo "AUTH_ENTERPRISE=ghcr.io/$owner/agent-factory-auth-enterprise:$tag" >> "$GITHUB_ENV"
+          echo "WEB=ghcr.io/$owner/agent-factory-web:$tag" >> "$GITHUB_ENV"
       - name: build both editions from the same source
         run: |
           docker build -f images/factory/Dockerfile --target core -t "$CORE" .
           docker build -f images/factory/Dockerfile --target enterprise -t "$ENTERPRISE" .
           docker build -f images/auth/Dockerfile --target core -t "$AUTH_CORE" .
           docker build -f images/auth/Dockerfile --target enterprise -t "$AUTH_ENTERPRISE" .
+          docker build -t "$WEB" web  # the UI and gateway, one image for both editions (phase E: Helm installs it)
       - name: each image is the edition it says (core holds no licensed code)
         run: |
           docker run --rm --entrypoint agent-factory "$CORE" edition --require core
@@ -61,7 +63,7 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for img in "$CORE" "$ENTERPRISE" "$AUTH_CORE" "$AUTH_ENTERPRISE"; do
+          for img in "$CORE" "$ENTERPRISE" "$AUTH_CORE" "$AUTH_ENTERPRISE" "$WEB"; do
             docker push "$img"
             digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$img")
             echo "$img -> $digest"
@@ -90,8 +92,9 @@ jobs:
           ent=$(grep "/agent-factory-enterprise@" /tmp/digests)
           cosign sign --yes "$core"
           cosign sign --yes "$ent"
-          # the auth images are signed too; their SBOMs join in phase E with web and the sandbox
+          # the auth and web images are signed too (phase E: the Helm chart installs them by digest)
           cosign sign --yes "$(grep "/agent-factory-auth@" /tmp/digests)"
           cosign sign --yes "$(grep "/agent-factory-auth-enterprise@" /tmp/digests)"
+          cosign sign --yes "$(grep "/agent-factory-web@" /tmp/digests)"
           cosign attest --yes --type spdxjson --predicate /tmp/sbom-core.spdx.json "$core"
           cosign attest --yes --type spdxjson --predicate /tmp/sbom-enterprise.spdx.json "$ent"

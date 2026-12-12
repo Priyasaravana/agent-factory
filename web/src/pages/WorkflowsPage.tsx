@@ -23,7 +23,7 @@ export default function WorkflowsPage() {
       <section className="card">
         <h2>Workflows</h2>
         <p className="muted">
-          A workflow is a lane for one kind of work (ADR-0039). The factory default lanes are always there and
+          A workflow is the set of steps for one kind of work. The factory default lanes are always there and
           serve every product that has no org workflow assigned. To change how some products run, copy a lane,
           edit the copy and assign it to those products. Every publish is a new version; changes in flight keep
           the version they started on.

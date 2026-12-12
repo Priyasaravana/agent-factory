@@ -221,7 +221,7 @@ export function Retired({ product }: { product: Product }) {
     <section className="grid gap-3 rounded-xl border bg-card p-4" data-testid="retired">
       <h2 className="m-0 flex items-center gap-2 text-base font-semibold">
         <Archive className="size-4 text-muted-foreground" aria-hidden />
-        {r.finished_at ? `Retired ${ago(r.finished_at)}` : "Being retired"} by {r.requested_by}
+        {r.finished_at ? `Retired ${ago(r.finished_at)}` : `Being retired since ${ago(r.started_at)}`} by {r.requested_by}
       </h2>
       <p className="m-0 text-sm">{r.reason}</p>
       <Steps retirement={r} />

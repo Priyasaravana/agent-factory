@@ -30,6 +30,7 @@ from agent_factory.providers.base import (
     secret_data,
 )
 from agent_factory.providers.helm_release import HelmRelease
+from agent_factory.telemetry import deploy as telemetry_deploy
 
 if TYPE_CHECKING:
     from agent_factory.engine.stations import StationContext
@@ -203,9 +204,22 @@ class LocalProvider:
             return StepResult(False, "deployment failed: the chart's pods need more than Pod Security allows", why)
         if note:
             await ctx.emit(EventKind.log, note, data={"pod_security": "baseline"})
+        # telemetry (O4): decided before anything is installed (fail closed); on the local cluster bundled mode
+        # runs the debug exporter, so nothing leaves the namespace
+        tel = await telemetry_deploy.prepare(
+            ctx, "kubectl", "helm", ns, lambda cmd, timeout: ctx.cmd(cmd, timeout=timeout)
+        )
+        if isinstance(tel, StepResult):
+            return tel
+        if tel.sets:
+            helm = (
+                helm.replace(" --wait --timeout 5m", "")
+                + "".join(f" --set-string {shlex.quote(x)}" for x in tel.sets)
+                + " --wait --timeout 5m"
+            )
         # the namespace's egress policy and Pod Security level first, so no pod runs without them (S-02, S-05)
-        steps = [*egress_steps("kubectl", ns, ctx.blueprint.app_egress), label]
-        net = await ctx.cmd("set -e; " + "; ".join(steps), timeout=120)
+        steps = [*egress_steps("kubectl", ns, ctx.blueprint.app_egress), label, *tel.steps]
+        net = await ctx.cmd("set -e; " + "; ".join(steps), timeout=300, env=tel.env or None)
         if not net.ok:
             return StepResult(
                 False, "deployment failed: the namespace's egress policy and Pod Security level", net.output[-2500:]
@@ -214,6 +228,12 @@ class LocalProvider:
         if not res.ok:
             return StepResult(False, "deployment failed", res.output[-2500:])
         if restricted and (refusal := await self._installed_egress(ctx, ns)):
+            return refusal
+        if restricted and (
+            refusal := await telemetry_deploy.check(
+                ctx, "kubectl", ns, lambda cmd, timeout: ctx.cmd(cmd, timeout=timeout), tel
+            )
+        ):
             return refusal
         smoke = await self._probe(ctx, ctx.blueprint.health_path)
         if not smoke.ok:

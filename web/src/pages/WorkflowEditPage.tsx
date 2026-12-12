@@ -1,3 +1,4 @@
+import { cn } from "../lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -9,6 +10,15 @@ import AgentEditor from "../components/AgentEditor";
 import PhaseBoard, { type BoardOps } from "../components/PhaseBoard";
 
 type Editing = { kind: "agent"; spec?: AgentSpec } | { kind: "doc"; doc?: RefDoc } | null;
+
+type Tab = "stations" | "approvals" | "agents" | "docs" | "evaluation";
+const TABS: [Tab, string][] = [
+  ["stations", "Stations"],
+  ["approvals", "Approvals"],
+  ["agents", "Agents"],
+  ["docs", "Docs"],
+  ["evaluation", "Evaluation"],
+];
 
 export default function WorkflowEditPage() {
   const { workflowId = "" } = useParams();
@@ -27,6 +37,8 @@ export default function WorkflowEditPage() {
   const [note, setNote] = useState("");
   const [dupFrom, setDupFrom] = useState<string | null>(null);
   const [dupId, setDupId] = useState("");
+  // UI-41: one tab at a time instead of one 4,000 px page; the publish bar stays on top
+  const [tab, setTab] = useState<Tab>("stations");
 
   const apply = (d: DraftView) => qc.setQueryData(["draft", workflowId], d);
   const m = useMutation({
@@ -59,13 +71,14 @@ export default function WorkflowEditPage() {
       const spec = d.agents.find((a) => a.spec.id === id)?.spec;
       if (!spec) return;
       setEditing({ kind: "agent", spec });
+      setTab("agents");
       requestAnimationFrame(() => document.getElementById("agents")?.scrollIntoView({ behavior: "smooth" }));
     },
   };
 
   return (
     <div className="stack">
-      <section className="card">
+      <section className="card sticky top-0 z-10">
         <div className="row spread">
           <h2>
             Edit workflow <code>{workflowId}</code> <span className="pill muted">draft from v{d.base_version}</span>{" "}
@@ -136,6 +149,15 @@ export default function WorkflowEditPage() {
         </p>
       </section>
 
+      <div className="flex flex-wrap gap-1 rounded-lg border bg-card p-0.5" role="tablist" aria-label="Workflow parts">
+        {TABS.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={cn("tab", tab === id && "active")} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "stations" && (
       <section className="card">
         <div className="mb-3 grid gap-0.5">
           <h3 className="m-0">Stations</h3>
@@ -146,7 +168,9 @@ export default function WorkflowEditPage() {
         <PhaseBoard workflowId={workflowId} draft={d} catalog={catalog.data} ops={boardOps} />
         {m.error && <p className="error">{m.error.message}</p>}
       </section>
+      )}
 
+      {tab === "approvals" && (<>
       <section className="card" data-testid="spec-review-setting">
         <h3>Spec review gate</h3>
         <p className="muted small">
@@ -323,6 +347,9 @@ export default function WorkflowEditPage() {
           </div>
         </section>
       )}
+      </>)}
+
+      {tab === "evaluation" && (<>
 
       {d.evaluable ? (
         <EvalSettings
@@ -368,6 +395,9 @@ export default function WorkflowEditPage() {
         )
       )}
 
+      </>)}
+
+      {tab === "approvals" && (
       <section className="card" data-testid="learn-setting">
         <h3>Learn from changes</h3>
         <p className="muted small">
@@ -393,8 +423,13 @@ export default function WorkflowEditPage() {
           Suggest learnings after runs that needed help
         </label>
       </section>
+      )}
 
-      <section className="card">
+      {tab === "stations" && (
+      <details className="card">
+        <summary className="cursor-pointer font-medium">Start over from a template</summary>
+
+      <div>
         <h3>Start from a template</h3>
         <p className="muted small">
           Replaces this draft with a template. Nothing changes for orders until you publish. Current draft template:{" "}
@@ -453,9 +488,12 @@ export default function WorkflowEditPage() {
           GitHub imports are pinned to the exact commit. Private repos use <code>SKILLS_GITHUB_TOKEN</code> from{" "}
           <code>.env</code>.
         </p>
-      </section>
+      </div>
+      </details>
+      )}
 
 
+      {tab === "agents" && (
       <section className="card scroll-mt-4" id="agents">
         <div className="row spread">
           <h3>Agents</h3>
@@ -542,7 +580,9 @@ export default function WorkflowEditPage() {
           ))}
         </div>
       </section>
+      )}
 
+      {tab === "docs" && (
       <section className="card">
         <div className="row spread">
           <h3>Reference documents</h3>
@@ -595,6 +635,7 @@ export default function WorkflowEditPage() {
           );
         })}
       </section>
+      )}
     </div>
   );
 }

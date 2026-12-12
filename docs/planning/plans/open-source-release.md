@@ -57,7 +57,7 @@ engine/  web/  packs/   Apache-2.0 core
   the verifier, MFA and local sign-in stay in core.
 
 ### SaaS
-- **December:** design only (this page links the design doc when it is written).
+- **December:** design only: [saas-design.md](saas-design.md) (written 2026-12-02, for review).
 - **Tenancy is enforced by the core, never by `licensed/`** (PR #220 review, [ADR-0051 §9](../../adr/0051-open-core-seam.md)):
   the core establishes the principal, checks membership, binds the active tenant to every request and job, and
   enforces who owns each product, change, evidence folder, secret and job; in a hosted deployment a request or job

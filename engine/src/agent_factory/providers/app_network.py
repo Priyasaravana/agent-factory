@@ -219,37 +219,66 @@ def refused(problems: list[str]) -> str:
 
 async def after_release(ctx: Any, kubectl: str, ns: str, run: Any) -> StepResult | None:
     """Shared by the deploy providers: None when the namespace holds nothing that widens egress or grants
-    its pods rights. Anything found is removed and the deploy fails; an answer that can't be read fails it."""
+    its pods rights. What it finds is judged by owner (telemetry O4, `telemetry.egress.classify`): **this
+    release's** objects are removed and the deploy fails; **anything else** (a platform team's policy, a
+    ClusterRoleBinding the factory didn't make) is never changed or deleted: the deploy holds as a person's
+    decision and names it. An answer that can't be read fails the deploy."""
+    from agent_factory.telemetry import egress as owners
+
     listed = await run(list_command(kubectl, ns), 60)
     bindings = await run(cluster_bindings_command(kubectl), 60)
     if getattr(ctx.settings, "factory_mode", "live") != "live":
         return None  # dry-run has no cluster to ask
-    extra = installed_widening(listed.whole()) if listed.ok else None
-    grants = installed_grants(listed.whole(), bindings.whole(), ns) if listed.ok and bindings.ok else None
-    if extra is None or grants is None:
-        unread = (listed if not listed.ok or extra is None else bindings).output[-1500:]
+    here = _items(listed.whole()) if listed.ok else None
+    cluster = _items(bindings.whole()) if bindings.ok else None
+    if here is None or cluster is None:
+        unread = (listed if here is None else bindings).output[-1500:]
         return StepResult(
             False, "deployment failed: the namespace's network policies and bindings could not be read", unread
         )
-    role_bindings, cluster_bindings = grants
-    if not (extra or role_bindings or cluster_bindings):
+    for i in here:  # `kubectl get a,b -o json` keeps each item's kind; a bare answer is a NetworkPolicy
+        i.setdefault("kind", "NetworkPolicy")
+    for i in cluster:
+        i.setdefault("kind", "ClusterRoleBinding")
+    store = getattr(ctx, "store", None)
+    fid = ""
+    if store is not None:
+        from agent_factory.telemetry import factory_id
+
+        fid = factory_id(store)
+    rb = owners.classify(
+        [*here, *cluster],
+        ns=ns,
+        ns_labels={},
+        factory_id=fid,
+        release=str(getattr(ctx, "release_name", "") or ""),
+        want={},
+    )
+    if not (rb.release or rb.foreign):
         return None
     problems: list[str] = []
-    if extra:
-        await run(f"{kubectl} -n {ns} delete networkpolicy {' '.join(map(shlex.quote, extra))} --ignore-not-found", 60)
-        problems += [f"NetworkPolicy {n} allows egress (found after the release, and removed)" for n in extra]
-    if role_bindings:
-        names = " ".join(map(shlex.quote, role_bindings))
-        await run(f"{kubectl} -n {ns} delete rolebinding {names} --ignore-not-found", 60)
-        problems += [
-            f"RoleBinding {n} grants the app's pods API rights (found after the release, and removed)"
-            for n in role_bindings
-        ]
-    if cluster_bindings:
-        names = " ".join(map(shlex.quote, cluster_bindings))
-        await run(f"{kubectl} delete clusterrolebinding {names} --ignore-not-found", 60)
-        problems += [
-            f"ClusterRoleBinding {n} grants the app's pods cluster rights (found after the release, and removed)"
-            for n in cluster_bindings
-        ]
+    for f in rb.release:
+        where = f"-n {ns} " if f.namespace else ""
+        res = {
+            "NetworkPolicy": "networkpolicy",
+            "RoleBinding": "rolebinding",
+            "ClusterRoleBinding": "clusterrolebinding",
+        }
+        await run(
+            f"{kubectl} {where}delete {res.get(f.kind, f.kind.lower())} {shlex.quote(f.name)} --ignore-not-found", 60
+        )
+        problems.append(f"{f.kind} {f.name} {f.opens} (found after the release, this release's own, and removed)")
+    if rb.foreign:
+        names = "; ".join(f.text() for f in rb.foreign)
+        why = (
+            "something the factory doesn't own widens the app's egress or grants its pods rights, and the factory "
+            f"never changes or deletes what isn't its own: {names}. A platform operator removes or accepts it; "
+            "resume reads the namespace again."
+        )
+        from agent_factory.engine.stations import Stop
+        from agent_factory.failures import FailureClass
+
+        if hasattr(ctx, "change"):
+            ctx.stop = Stop(FailureClass.decision, why, rule="foreign_egress")
+        return StepResult(False, "deployment held: something the factory doesn't own widens the app's egress", why)
     return StepResult(False, "deployment failed: the chart widens the app's egress", refused(problems))

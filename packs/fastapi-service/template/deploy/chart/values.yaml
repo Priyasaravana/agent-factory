@@ -39,6 +39,8 @@ resources:
   requests: {cpu: 50m, memory: 128Mi}
   limits: {cpu: 500m, memory: 512Mi}
 
+podAnnotations: {}   # set by the factory, e.g. where your collector scrapes metrics (telemetry org-scrape)
+
 env: {}   # extra non-secret env vars
 
 postgres:

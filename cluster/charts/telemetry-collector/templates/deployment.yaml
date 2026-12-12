@@ -1,0 +1,56 @@
+{{- if not (regexMatch "^[a-z0-9./_:-]+@sha256:[a-f0-9]{64}$" .Values.image.reference) }}
+{{- fail "image.reference must be pinned by digest (repository@sha256:…)" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "collector.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- toYaml .Values.selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "collector.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ .Values.config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: collector
+          image: {{ .Values.image.reference }}
+          args: ["--config=/conf/config.yaml"]
+          env:
+            - name: MY_POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: GOMEMLIMIT
+              value: "200MiB"
+            {{- if .Values.credentialsSecret }}
+            - name: {{ .Values.credentialsKey }}
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.credentialsSecret }}, key: {{ .Values.credentialsKey }}}
+            {{- end }}
+          ports:
+            - {name: otlp-grpc, containerPort: 4317, protocol: TCP}
+            - {name: otlp-http, containerPort: 4318, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+      volumes:
+        - name: conf
+          configMap: {name: {{ .Release.Name }}}

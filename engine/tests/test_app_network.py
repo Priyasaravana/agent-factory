@@ -264,12 +264,17 @@ async def test_a_cluster_target_refuses_the_same_chart(make_factory, cfg):
     assert not any("upgrade --install" in c for c in ex.calls), "not even into the temporary environment"
 
 
-async def test_a_policy_found_only_on_the_cluster_is_removed_and_the_deploy_fails(make_factory):
+async def test_a_policy_found_only_on_the_cluster_is_judged_by_owner(make_factory):
+    """Telemetry O4 brings these removals under the owner test: this release's objects are removed and the deploy
+    fails; anything the factory didn't make is held and named, never deleted."""
     ex = FakeExecutor()
     ex.scan_outputs["helm template"] = APP  # the render was clean: it appeared at install (e.g. `lookup`)
-    held = [yaml.safe_load(egress_policy("app-kudos")), yaml.safe_load(ALLOW_ALL.strip("-\n"))]
+    helm_owned = {"annotations": {"meta.helm.sh/release-name": "kudos", "meta.helm.sh/release-namespace": "app-kudos"}}
+    allow_all = yaml.safe_load(ALLOW_ALL.strip("-\n"))
+    allow_all["metadata"].update(helm_owned, namespace="app-kudos")
+    held = [yaml.safe_load(egress_policy("app-kudos")), allow_all]
     ex.scan_outputs["get networkpolicies"] = json.dumps({"items": held})
-    live = SimpleNamespace(settings=SimpleNamespace(factory_mode="live"))
+    live = SimpleNamespace(settings=SimpleNamespace(factory_mode="live"), release_name="kudos")
 
     async def run(cmd: str, timeout: float):
         return await ex.run(cmd, timeout=timeout)
@@ -280,19 +285,32 @@ async def test_a_policy_found_only_on_the_cluster_is_removed_and_the_deploy_fail
     # nothing extra: no refusal; an answer that can't be read: refused, never taken as "none"
     ex.scan_outputs["get networkpolicies"] = json.dumps({"items": held[:1]})
     assert await after_release(live, "kubectl", "app-kudos", run) is None
-    # a binding that only appeared on the cluster: removed, the deploy fails (a pod could change the policy later)
-    binding = {"kind": "RoleBinding", "metadata": {"name": "app-admin"}}
+    # a binding from the release: removed; a ClusterRoleBinding nobody here made: held, named, never deleted
+    binding = {"kind": "RoleBinding", "metadata": {"name": "app-admin", "namespace": "app-kudos", **helm_owned}}
     crb = {
+        "kind": "ClusterRoleBinding",
         "metadata": {"name": "app-cluster-admin"},
         "subjects": [{"kind": "ServiceAccount", "namespace": "app-kudos"}],
     }
     ex.scan_outputs["get networkpolicies"] = json.dumps({"items": [*held[:1], binding]})
     ex.scan_outputs["get clusterrolebindings"] = json.dumps({"items": [crb]})
+    ex.calls.clear()
     granted = await after_release(live, "kubectl", "app-kudos", run)
-    assert granted is not None and "app-admin" in granted.detail and "app-cluster-admin" in granted.detail
-    assert "kubectl -n app-kudos delete rolebinding app-admin --ignore-not-found" in ex.calls
-    assert "kubectl delete clusterrolebinding app-cluster-admin --ignore-not-found" in ex.calls
+    assert granted is not None and "held" in granted.summary and "app-cluster-admin" in granted.detail
+    assert not any("delete clusterrolebinding" in c for c in ex.calls), "not the factory's: never deleted"
     ex.scan_outputs["get clusterrolebindings"] = json.dumps({"items": []})
+    ex.calls.clear()
+    removed = await after_release(live, "kubectl", "app-kudos", run)
+    assert removed is not None and "app-admin" in removed.detail
+    assert "kubectl -n app-kudos delete rolebinding app-admin --ignore-not-found" in ex.calls
+    # a platform team's policy that allows egress, not the release's: held and named
+    platform = yaml.safe_load(ALLOW_ALL.strip("-\n"))
+    platform["metadata"].update(name="platform-egress", namespace="app-kudos", labels={"team": "platform"})
+    ex.scan_outputs["get networkpolicies"] = json.dumps({"items": [*held[:1], platform]})
+    ex.calls.clear()
+    foreign = await after_release(live, "kubectl", "app-kudos", run)
+    assert foreign is not None and "platform-egress" in foreign.detail and "team=" not in foreign.detail
+    assert not any("delete networkpolicy" in c for c in ex.calls)
     ex.scan_outputs["get networkpolicies"] = "error: the server is unavailable"
     unread = await after_release(live, "kubectl", "app-kudos", run)
     assert unread is not None and "could not be read" in unread.summary

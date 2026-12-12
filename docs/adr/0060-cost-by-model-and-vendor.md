@@ -2,7 +2,7 @@
 
 **Status:** proposed · 2026-12-02 (asked for by Saravana 2026-12-02: "good cost estimation based on the model and
 vendor: if I use Gemini it should pick the cost model accordingly"). Follows ADR-0059 (more than one model) on the
-same branch. Number taken after ADR-0059; it may need a bump if another branch takes 0056 first.
+same branch. Renumbered from 0056 when main took 0055–0058 first.
 
 ## Context
 A change's cost had two meters (L-5): the agent CLI's own price of each call, and with the model gateway (ADR-0036)

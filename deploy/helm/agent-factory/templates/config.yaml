@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-factory-config
+  labels: {{- include "af.labels" . | nindent 4 }}
+data:
+  config.local.yaml: |
+    {{- .Values.configLocal | default "{}" | nindent 4 }}
+  upstreams.conf: |
+    resolver {{ .Values.web.resolver }} valid=10s ipv6=off;
+    set $engine http://factory.{{ .Release.Namespace }}.svc.{{ .Values.web.clusterDomain }}:8000;
+    set $auth http://auth.{{ .Release.Namespace }}.svc.{{ .Values.web.clusterDomain }}:8001;

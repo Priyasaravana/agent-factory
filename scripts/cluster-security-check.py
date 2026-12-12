@@ -254,7 +254,7 @@ def adversary_chart(root: Path) -> Path:
 
 async def read_back(ns: str):  # noqa: ANN201
     ex = LocalExecutor()
-    ctx = SimpleNamespace(settings=SimpleNamespace(factory_mode="live"))
+    ctx = SimpleNamespace(settings=SimpleNamespace(factory_mode="live"), release_name="adversary")
 
     async def run(cmd: str, timeout: float):  # noqa: ANN202
         return await ex.run(cmd, timeout=timeout)

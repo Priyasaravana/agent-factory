@@ -2,7 +2,7 @@
 
 **Status:** proposed · 2026-12-02 (asked for by Saravana 2026-12-02: "multiple models in the factory workflow to avoid
 a single point of failure, and different models engaged for a better outcome, with a control switch to turn it on and
-off and choose the models"). Number taken after ADR-0054; it may need a bump if another branch takes 0055 first.
+off and choose the models"). Renumbered from 0055 when main took 0055–0058 first.
 
 ## Context
 Every agent call gets one model: its spec's tier (`judgment`, `default`, `fast`) resolved through `models:`

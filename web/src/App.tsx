@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   BellRing, Boxes, ChevronsUpDown, CircleHelp, Command as CommandIcon, Factory, Gauge, Home, KeyRound, LogOut, Menu,
-  Monitor, Moon, Plug, SlidersHorizontal, Sparkles, Sun, Users, X,
+  Monitor, Moon, Plug, Settings2, SlidersHorizontal, Sparkles, Sun, Users, X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -24,6 +24,7 @@ import IntegrationsPage from "./pages/IntegrationsPage";
 import LoginPage from "./pages/LoginPage";
 import NewProductPage from "./pages/NewProductPage";
 import OutcomesPage from "./pages/OutcomesPage";
+import SettingsPage from "./pages/SettingsPage";
 import ProductPage from "./pages/ProductPage";
 import SkillsPage from "./pages/SkillsPage";
 import WorkflowEditPage from "./pages/WorkflowEditPage";
@@ -105,6 +106,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     { to: "/workflows", label: "Workflows", icon: <Boxes /> },
     { to: "/skills", label: "Skills", icon: <Sparkles /> },
     { to: "/integrations", label: "Integrations", icon: <Plug /> },
+    { to: "/settings", label: "Settings", icon: <Settings2 /> },
   ];
   // People is the sign-in service's admin page: there is nobody to manage in local mode (UI-03)
   if (auth.kind === "signed-in") factory.push({ to: "/admin", label: "People", icon: <Users /> });
@@ -377,6 +379,7 @@ function Shell() {
               <Route path="/workflows/:workflowId/edit" element={<WorkflowEditPage />} />
               <Route path="/skills" element={<SkillsPage />} />
               <Route path="/integrations" element={<IntegrationsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/line" element={<Navigate to="/workflows" replace />} />

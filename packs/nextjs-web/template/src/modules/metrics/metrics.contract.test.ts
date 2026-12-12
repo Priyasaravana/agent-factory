@@ -33,6 +33,28 @@ describe("prometheus adapter", () => {
     expect((await m.scrape()).body).toContain('http_requests_total{route="/api/x",status="201"} 2');
   });
 
+  it("records the stable HTTP duration histogram beside the counter", async () => {
+    const m = prometheusMetrics(new Registry());
+    m.count("/api/x", 201, "POST", 0.02);
+    m.count("/api/x", 503, "GET", 0.2);
+    const body = (await m.scrape()).body;
+    expect(body).toContain(
+      'http_server_request_duration_seconds_count{http_request_method="POST",url_scheme="http",http_response_status_code="201",http_route="/api/x",error_type=""} 1',
+    );
+    expect(body).toContain('error_type="503"');
+  });
+
+  it("keeps cardinality bounded: route templates only, odd methods as _OTHER", async () => {
+    const m = prometheusMetrics(new Registry());
+    for (let i = 0; i < 1000; i++) m.count("/api/items/[id]", 200, "GET", 0.001);
+    m.count("/api/items/[id]", 200, "FOO", 0.001);
+    const series = (await m.scrape()).body
+      .split("\n")
+      .filter((l) => l.startsWith("http_server_request_duration_seconds_count{"));
+    expect(series).toHaveLength(2);
+    expect(series.some((l) => l.includes('http_request_method="_OTHER"'))).toBe(true);
+  });
+
   it("counts dropped telemetry records per signal, from zero", async () => {
     const m = prometheusMetrics(new Registry());
     expect((await m.scrape()).body).toContain(

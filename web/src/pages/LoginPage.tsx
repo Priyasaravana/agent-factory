@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient as useClient } from "@tanstack/react-query";
 import { Factory, KeyRound, LogIn } from "lucide-react";
 import { useState } from "react";
-import { authFetch, type Me } from "../auth";
+import { authFetch } from "../auth";
 import { Button } from "../components/ui/button";
 
 // ADR-0052: what a failed single sign-on may say. Fixed texts for fixed codes; nothing from the identity provider.
@@ -43,12 +43,12 @@ export default function LoginPage() {
           setBusy(true);
           setError(null);
           try {
-            const me = await authFetch<Me>("/auth/login", {
+            await authFetch("/auth/login", {
               method: "POST",
               body: JSON.stringify(form),
             });
-            qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" }); // nothing cached from before sign-in
-            qc.setQueryData(["me"], { kind: "signed-in", me });
+            // Reload both the session and its factory scope through the auth provider.
+            await qc.invalidateQueries({ queryKey: ["me"] });
           } catch (err) {
             setError((err as Error).message);
           } finally {
@@ -65,7 +65,7 @@ export default function LoginPage() {
               Agent Software Factory
             </h1>
             <p className="m-0 mt-1 text-sm text-muted-foreground">
-              Sign in to continue
+              Turns what your team asks for into running software, with a record you can check yourself.
             </p>
           </div>
         </div>
@@ -111,8 +111,7 @@ export default function LoginPage() {
           <LogIn /> {busy ? "Signing in…" : "Sign in"}
         </Button>
         <p className="m-0 text-center text-xs text-muted-foreground">
-          Locked out? An admin can reset your password, or on the host run{" "}
-          <code>make reset-admin</code>.
+          Locked out? An admin can reset your password.
         </p>
       </form>
     </div>

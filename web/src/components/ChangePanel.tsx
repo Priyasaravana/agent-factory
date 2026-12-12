@@ -168,6 +168,11 @@ export default function ChangePanel({
               {r.gateway_spend_usd ? (
                 <span>· gateway ${r.gateway_spend_usd.toFixed(2)}</span>
               ) : null}
+              {r.budget_spend_usd ? (
+                <span title="What the change budget counts: per call, the higher of the two meters">
+                  · counted against the budget ${r.budget_spend_usd.toFixed(2)}
+                </span>
+              ) : null}
             </span>
             <RefreshCw className="ml-2 size-3.5" />
             {r.loops} {r.loops === 1 ? "loop" : "loops"}
@@ -354,7 +359,9 @@ export default function ChangePanel({
             ) : (
               <p className="m-0 text-sm text-muted-foreground">
                 {r.status === "paused_limits"
-                  ? "Nothing to do: the change resumes by itself when the window resets."
+                  ? r.pause?.resume_at
+                    ? `Nothing to do: it resumes by itself ${r.pause.known ? "at" : "around"} ${new Date(r.pause.resume_at).toLocaleString()}.`
+                    : "Nothing to do: the change resumes by itself when the window resets."
                   : "Resume to carry on from the station it stopped at."}
               </p>
             )}

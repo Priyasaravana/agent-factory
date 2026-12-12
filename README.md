@@ -1,20 +1,33 @@
 # Agent Software Factory
 
-A local **software factory**. You give it requirements, and later feedback.
-AI agents do everything in between: they specify, design, build, test,
-package, deploy to Kubernetes and independently verify the result.
+**Teams let agents build and run their software, because they can prove at any moment what was done, why, and that
+it worked.** *Own the evidence, not the agent.*
 
-Everything runs in containers. Your laptop only needs Docker.
+A self-hosted, open-core factory that manages a product's whole life, from the first request to retirement. Agents
+specify, design, build, test, deploy, operate, recover and retire; a deterministic engine moves the work between
+stations, judges every outcome from evidence (never from the agent's own account), and seals a signed record that
+anyone can verify away from the factory.
 
 ```
-requirements ──► intake ► design ► build ► verify ► package ► deploy ► acceptance ► deliver ──► running app
-   (you)          agent    agent   agent    check    check     check     agent        check       + your feedback
-                                     ▲        │         │        │  ▲       │
-                                     └────────┴─────────┘        ▼  │       │
-                                        evidence of failure   deploy_fix    │
-                                                               (agent)      │
-                                     ◄──────────── observed behaviour ──────┘
+request ─► inception ─► design ─► develop ─► test ─► secure ─► deliver ─► operate ─► recover ─► retire
+ (you)       agents and your tools work each station; the engine judges it and seals the evidence
 ```
+
+## Why it's different
+1. **The engine judges, the agents work.** Hidden scenarios the builder never sees, a safety floor nobody can remove,
+   diff-based change risk, and readiness tiers computed from evidence.
+2. **One sealed record across the whole life**, including operate, recover and retire. Every stopped change is
+   sealed and signed (OpenSSH SSHSIG); `scripts/verify-evidence.py` checks a bundle with Python's standard library
+   alone.
+3. **Integrate, don't rebuild.** Scanners, CI, cloud services and other vendors' agents work as stations; their
+   findings are normalised so the engine's policy decides.
+4. **Self-hosted, open core (Apache-2.0)**, sandboxed agents, and data boundaries the owning team sets.
+
+It is not a coding agent (it drives them), not an app host (products run on your clusters) and not an
+observability tool (it restores service from recorded releases and keeps the record). The full vision, who it's for
+and the goals are in [docs/planning/vision.md](docs/planning/vision.md).
+
+## What's inside
 
 - **Hybrid orchestration.** A deterministic pipeline (the *line*) moves work
   between stations. Agents built on the Claude Agent SDK do the judgment work
@@ -116,6 +129,12 @@ try the UI, gates, fix loops and resume without spending any model usage.
 
 See [docs/runbook.md](docs/runbook.md) for the first live run and troubleshooting.
 
+### Other ways to install
+- **Kubernetes practice-mode preview:** the Helm chart in `deploy/helm/agent-factory`, from the signed release images:
+  [docs/install-helm.md](docs/install-helm.md).
+- **Recovery:** the factory is a single instance; read [docs/upgrading.md](docs/upgrading.md) (backup, restore and
+  rollback) before you rely on it.
+
 ## What's where
 
 | Path | What it is |
@@ -154,6 +173,11 @@ Credits: the Factory conventions and the default skills come from
 at a pinned commit (see `default_skills` in `.agent-factory/config.yaml`), not
 copied into this repo. The shared-actions pattern comes from
 [BuilderIO/agent-native](https://github.com/BuilderIO/agent-native).
+
+## Contributing and security
+Contributions are welcome under the Developer Certificate of Origin: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately ([SECURITY.md](SECURITY.md)). What we ship
+from others, with each licence: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Licence
 Open core ([ADR-0051](docs/adr/0051-open-core-seam.md)): everything outside `licensed/` is **Apache-2.0**

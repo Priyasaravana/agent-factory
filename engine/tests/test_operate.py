@@ -323,3 +323,27 @@ def test_auto_upkeep_picks_only_items_no_scheduled_change_has_tried():
     fresh, tried, by_person = it("a", []), it("b", ["sched1"]), it("c", ["ui1"])
     picked, left = operate.auto_upkeep_pick([fresh, tried, by_person], {"sched1"})
     assert [i.id for i in picked] == ["a", "c"] and [i.id for i in left] == ["b"]
+
+
+def test_the_watch_reads_the_new_count_and_falls_back_to_the_legacy_counter():
+    """Telemetry O5 (§4): the same availability from the old counter and from the histogram's _count on the same
+    traffic; a product still on the earlier pack version keeps being judged, and is listed as on the old counter."""
+    from types import SimpleNamespace
+
+    new = (
+        'http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",'
+        'http_route="/x",url_scheme="http",error_type=""} 95\n'
+        'http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="503",'
+        'http_route="/x",url_scheme="http",error_type="503"} 5\n'
+    )
+    old = 'http_requests_total{route="/x",status="200"} 95\nhttp_requests_total{route="/x",status="503"} 5\n'
+    counter, label = operate.NEW_COUNTER
+    assert operate.request_series(new + old, counter, label) == ((100.0, 5.0), counter)
+    assert operate.request_series(old, counter, label) == ((100.0, 5.0), "http_requests_total")
+    assert operate.request_series("nothing 1\n", counter, label) == (None, None)
+    samples = [
+        SimpleNamespace(counter=counter),
+        SimpleNamespace(counter="http_requests_total"),
+        SimpleNamespace(counter=None),
+    ]
+    assert operate.on_old_counter(samples) and not operate.on_old_counter(samples[:1])

@@ -11,6 +11,8 @@ up: init ## start the factory (mode from .env)
 	python3 scripts/pin-images.py --check-compose
 	docker compose up -d --build
 	@echo "UI  http://localhost:8080   API docs  http://localhost:8080/api/docs (after sign-in)"
+	@echo "NOTE: single instance. If this host is lost, changes and incident response stop until it is restored;"
+	@echo "      keep encrypted backups off this host and run the site-loss drill: docs/recovery.md"
 	@docker compose exec -T auth sh -c 'test -f /data/initial-admin-password && echo "first sign-in: admin / $$(cat /data/initial-admin-password)  (change it when asked)"' 2>/dev/null || true
 
 up-live: ## start in live mode (real agents + kind)
@@ -30,6 +32,9 @@ privilege-check: ## prove least privilege: no root, no capabilities, only dind p
 
 backup: ## consistent snapshot of all factory + auth data into backups/ (safe while running)
 	./scripts/backup.sh
+
+site-loss-drill: ## on a STANDBY machine: restore, verify, time it (docs/recovery.md)
+	./scripts/site-loss-drill.sh $(ARGS)
 
 restore: ## restore a backup: make restore BACKUP=backups/agent-factory-<timestamp>
 	./scripts/restore.sh $(BACKUP)
