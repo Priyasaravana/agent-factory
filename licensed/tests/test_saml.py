@@ -489,3 +489,17 @@ def test_a_lapsed_licence_stops_saml_while_running(tmp_path, idp):
 
 def test_idp_metadata_type_is_frozen():
     assert IdpMetadata.__dataclass_params__.frozen
+
+
+def test_metadata_is_asked_for_with_plain_xml_as_a_fallback(idp):
+    """Found by the Keycloak stand-in: Keycloak answers 406 when only application/samlmetadata+xml is acceptable,
+    and many providers serve metadata as application/xml or text/xml."""
+    seen = {}
+
+    def http(method, url, headers, body):
+        seen.update(headers)
+        accept = headers.get("Accept", "")
+        return (200, idp.metadata()) if "application/xml" in accept or "text/xml" in accept else (406, b"")
+
+    assert SamlProvider(_config("https://idp.example/metadata"), http=http).idp().entity_id == IDP
+    assert seen["Accept"].startswith("application/samlmetadata+xml")

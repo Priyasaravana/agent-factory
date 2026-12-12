@@ -663,7 +663,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 - **Review (2026-12-02):** Owner-aware cluster read-back and OTLP partial rejections are checked on the branch.
 - `LICENSE` (Apache-2.0 with a directory map), the `licensed/` folder with its own licence, the CI guard, the
   extension entry points, the offline licence key, two signed images (core, enterprise) with SBOMs from one tag.
-  🟡 **Built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
+  ✅ **Merged 2026-11-27 (#220); built 2026-11-26 on `feat/open-core-seam` ([ADR-0051](../adr/0051-open-core-seam.md), proposed):** root `LICENSE`
   with the directory map; `licensed/LICENSE` (draft, for a lawyer before phase E) and `NOTICE`; the boundary test
   (`tests/test_licence_boundary.py`) and a CI build of core from a checkout without `licensed/`; `extensions.py` (five
   points; the evidence signer and change audit events wired); the offline key (`agent_factory_licensed.licence`,
@@ -684,7 +684,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   then a live validation (O7, Saravana). Every signal carries a trusted factory and
   product id, readback is isolated by the backend, and readback never touches objects the factory doesn't own.
   About 20.5 h of AI build and 6 h of checks (revised for the two reviews of #218).
-  🟡 **O1–O3 built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
+  ✅ **O1–O3 merged (#224); built 2026-11-28 on `feat/telemetry-o1-o3`** (parallel to phase D's branches, decided by Saravana
   2026-11-28): the log contract `schemas/telemetry/log-record.v1.json` (copies in both packs' `telemetry/`, kept identical
   by `tests/test_log_contract.py`); the engine's `telemetry/` package (`logs` on the contract with the OTLP logs bridge
   and `AGENT_FACTORY_LOGS_INGEST`, `metrics` at `GET /api/metrics`, `traces` change → station → agent call → tool call
@@ -720,7 +720,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 - **Review (2026-12-02):** Factory scope, compliance evidence and the Insights smoke path were corrected in review.
 - SSO (OIDC first, then SAML), audit export to a SIEM, evidence signed with the customer's KMS, the compliance
   report pack ("aligned with", never "compliant"; the first to slip to January).
-  🟡 **SSO part 1, OIDC, built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
+  ✅ **SSO part 1, OIDC, merged 2026-11-27 (#221); built 2026-11-26 on `feat/sso-oidc`** (stacked on phase C's `feat/open-core-seam`;
   [ADR-0052](../adr/0052-single-sign-on.md), proposed): the auth service's own seam (`factory_auth/extensions.py`,
   point `sign_in`); `/auth/sso/{id}/start` and `/callback` in core (state bound to the browser, `AUTH_PUBLIC_URL`
   only, no takeover of a local account, disabled stays out, fixed error codes); the licensed OIDC provider (PKCE,
@@ -734,7 +734,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   for good (the engine grants steering by name), `= /auth/sso` matched exactly in nginx (the e2e CSP failure),
   the provider's registered id in the log (CodeQL). **Next, before one sign-in serves several factories:** the
   account `uid` through the gateway headers into the engine's ownership records.
-  🟡 **Part 2, SIEM delivery and the account uid, built 2026-11-28 on `feat/siem-export`**
+  ✅ **Part 2, SIEM delivery and the account uid, merged (#223); built 2026-11-28 on `feat/siem-export`**
   ([ADR-0053](../adr/0053-siem-delivery.md), proposed): the audit file is the record and the queue; per destination a
   cursor and a forwarder thread ship the lines byte for byte to an HTTPS collector (NDJSON or Splunk HEC) or syslog
   over TLS (RFC 5424/5425), in order with capped retry backoff. HTTPS acknowledges acceptance and syslog reports
@@ -745,7 +745,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   `Change.requested_by_uid`, risk holds and audit events. A UID-bound creator record requires a matching caller UID.
   **Left:** the live check with a real collector (Saravana); the owner's id (named by name); SAML, customer KMS
   signing and the compliance pack.
-  🟡 **SSO part 2, SAML 2.0, built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
+  ✅ **SSO part 2, SAML 2.0, merged (#227); built 2026-11-28 on `feat/sso-saml`** (ADR-0052 amendment, proposed): the licensed SAML
   service provider (`licensed/…/sso/saml.py`, id `saml`: SP-initiated HTTP-Redirect AuthnRequest, signatures checked
   by signxml at a fixed place with SHA-256 or stronger, one assertion per document, no DTD or comments, Audience,
   Recipient, Destination, InResponseTo, time with 120 s skew, a one-time assertion cache, `(issuer, NameID)` as the
@@ -755,7 +755,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   only by the browser that started the sign-in, each audience restriction is checked on its own, and metadata
   expiry is honoured. **Left:** the live check with a real identity
   provider (Saravana); signed AuthnRequests, encrypted assertions and single logout when a customer needs them.
-  🟡 **Customer KMS signing built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
+  ✅ **Customer KMS signing merged 2026-11-29 (#226); built 2026-11-28 on `feat/kms-signing`** ([ADR-0054](../adr/0054-customer-kms-signing.md),
   proposed; licence feature `kms`): the core and `scripts/verify-evidence.py` check ECDSA P-256 and RSA (SHA-2) SSHSIG
   besides ed25519; the licensed signer (`licensed/…/kms`) signs with a key in AWS KMS, Google Cloud KMS or Azure Key
   Vault / Managed HSM (SigV4 / OAuth over plain HTTPS, workload identity first, only a digest sent, every reply checked
@@ -779,7 +779,7 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   and telemetry health apart, release and incident timeline). Core, not a paid feature. If the phase runs short,
   slices 1–3 first and 4–6 before the rehearsal. PR #225 checks authenticated reflow at 320 px, stack
   availability, health freshness, navigation with delayed responses and the new-product estimate cohort.
-  **Direction decided by Saravana 2026-11-28: the recommended mix.** 🟡 **Slices 1–3 built 2026-11-28 on
+  **Direction decided by Saravana 2026-11-28: the recommended mix.** ✅ **Slices 1–3 merged (#225); built 2026-11-28 on
   `feat/ui-redesign-1`:** the shell (Work and Factory groups, one health dot from the engine, the practice banner,
   no `/auth/me` in local mode, the "Show engineering details" switch), Home (what waits first, filter chips, a guided
   empty start) with New product and Bring a repository on their own pages and the engine's estimate under Create,
@@ -792,6 +792,16 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   ([plans/ui-redesign.md](plans/ui-redesign.md), "Built: slices 4–6"): Insights against baselines, the admin-only
   Factory settings API and page, the workflow editor's tabs, the integrations summary, the sign-in page, the static
   site in `site/`, the server-decided factory scope with its two-factory test, and UI-24's remaining fields.
+- **Acceptance against stand-ins, 2026-11-29 (`qa/acceptance`):** the paid features run unchanged, over TLS with checked
+  certificates, against independent implementations: Keycloak 26.8.2 (OIDC and SAML, its own login page, discovery,
+  JWKS, metadata and signatures), Vector 0.62.0 (HTTPS NDJSON, Splunk HEC and syslog/TLS collectors; every line byte for
+  byte and `verify_export` over what they kept) and moto (AWS KMS: ECDSA P-256, RSA 2048/3072, checked by the core and by
+  `ssh-keygen -Y verify`). `licensed/tests/standins/`, `scripts/standins.sh` (pinned by SHA-256), CI job `standins`
+  (about 1 min). Found and fixed: SAML metadata refused by Keycloak (406: only the metadata media type was acceptable);
+  Splunk HEC batches refused with indexer acknowledgement on (no `X-Splunk-Request-Channel`). Stand-in limits: moto
+  lacks `MessageType: DIGEST` (the fixture adds what AWS does); no local stand-ins for Cloud KMS or Key Vault; HEC
+  acceptance is "received" (polling Splunk's indexer acknowledgements is not built). Real vendors stay Saravana's
+  live checks.
 - **Done when (paid features):** each works on the enterprise image and is absent from core; safety features stay
   in core.
 - **Done when (the UI, core; its own criterion, since the "absent from core" gate above doesn't apply to it):** every
@@ -923,6 +933,12 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 46. J2 slices 4 and 5: the "Next iteration" card, and one flow to start an iteration (`4c19e26`, `61096f5`).
 
 ## 🔄 In review
+- `security/envelope-encryption` (2026-12-07, asked for by Saravana 2026-12-07): [ADR-0058](../adr/0058-envelope-encryption.md)
+  (proposed) and the [cryptography standard](../security/cryptography-standard.md). Envelope encryption (`envelope.py`:
+  AES-256-GCM DEK per value, scope required and bound into the tags, one KEK per factory, local or OpenBao/Vault
+  transit, rotation and rewrap), an offline post-quantum recovery key (`recovery.py`: X25519 + ML-KEM-768),
+  `agent-factory keys`, scrypt at OWASP cost with stored parameters (S-14 in part), crypto and encoding rules for
+  generated products in the `security-pillar` skill. Tests: `engine/tests/test_envelope.py`, `auth/tests/test_auth.py`.
 - `feat/multi-model-routing` (2026-12-02, asked for by Saravana 2026-12-02; outside phases A–E, its place before
   v0.1.0 is his call): [ADR-0059](../adr/0059-multi-model-routing.md) (proposed), more than one model. Off by default;
   failover chains per tier for failures that lie with the model, station pins, second opinions on the code review
@@ -938,6 +954,11 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 - **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory
   reading the mirror and the backup stream, promoted by a person, never two writers) and recovery to a second cloud
   (backups and the mirror replicated to another provider). Placement is Saravana's call.
+- **Encryption at rest, next slices (ADR-0058, proposed 2026-12-07; placement is Saravana's call):** seal holdout
+  scenarios and admin-made repository source settings with `envelope.encrypt` (one-time re-seal of old plaintext); a
+  `key_encryption` point in core, then a customer-KMS KEK in `licensed/` beside ADR-0054; ML-DSA-65 signatures beside
+  Ed25519 for evidence and licences before 2030 (NIST IR 8547); age's post-quantum recipient for backups; the
+  two-tenant test before self-service SaaS (ADR-0051 §9).
 - **The factory beside a company's estate** (added 2026-11-27, research only, kept for reference): environments
   (dev/test/stage/prod with different tools each), short-lived minted credentials, stations owned by teams or an
   accountable person, product visibility by team, audit and encryption, and the factory never a single point of failure,

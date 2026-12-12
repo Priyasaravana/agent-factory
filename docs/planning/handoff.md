@@ -1,10 +1,29 @@
-# Agent Factory: handoff (updated 2026-12-08)
-# Agent Factory: handoff (updated 2026-12-02)
+# Agent Factory: handoff (updated 2026-12-12)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-12-08)
+- **Encryption at rest and the cryptography standard, merged in #242 (2026-12-12)** (from main
+  `4f556a9`; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
+  `encrypt`, `decrypt`, `rewrap`, `key_id`, `LocalKeyring` with `rotate`/`retire`, `TransitKeyring`, `keyring_for`,
+  `AGENT_FACTORY_KEYRING`), `recovery.py` (`RecoveryKey`, `RecoveryPublic`, `seal`, `open_sealed`, `restore`,
+  `AGENT_FACTORY_RECOVERY_PUBLIC_KEY`), `cli keys status|rotate|recovery-init|recover`; auth `store.py` (scrypt cost in
+  each hash, `needs_rehash`, re-hash at sign-in). Docs: `docs/security/cryptography-standard.md` (rules, approved
+  algorithms and encodings, key lifecycle, tenant separation, inventory with quantum status), the `security-pillar`
+  skill's "Cryptography and encoding". Nothing is sealed with it yet: the consumers are the next slice (roadmap
+  backlog). **Live check (Saravana):** `agent-factory keys recovery-init --out <file on a USB key>`, set the public
+  half, `keys rotate --confirm`, see `v2.recovery`; optionally `AGENT_FACTORY_KEYRING=transit:factory-kek` against
+  OpenBao with `bao secrets enable transit && bao write -f transit/keys/factory-kek derived=true`.
+- **Acceptance and test speed, merged in #228 (2026-12-12).** `licensed/tests/standins/` runs SSO (OIDC, SAML) against
+  Keycloak, SIEM delivery against Vector and KMS signing against moto, all on 127.0.0.1 with a CA made per session
+  (`scripts/standins.sh test`, `scripts/check standins`, CI job `standins`; Linux x86_64 with Java 21). Two product
+  fixes it found: `saml.METADATA_ACCEPT` (Keycloak's 406) and the HEC channel header (`HttpsTransport.channel`).
+  The engine suite runs in parallel (`pytest -n auto`, pytest-xdist) in CI's engine jobs, the in-image run and
+  `scripts/check all`; the shared `make_factory` reports the environment up after a failure (`_environment_up`), so
+  live-mode tests never depend on the machine having Docker (they had failed off CI and slept through real backoff).
+  mypy baseline re-recorded (3 fixed). Still open from this pass: Docker layer caching in CI `images` (23 min, the
+  slowest job), stand-ins for Cloud KMS and Key Vault, and polling Splunk's indexer acknowledgements.
 - **More than one model, merged in #241 (2026-12-12)** (built 2026-12-02 from main `4f556a9`;
   [ADR-0059](../adr/0059-multi-model-routing.md), proposed). Code map: `model_routing.py` (pure: `effective`, `chain_for`,
   `fails_over`, `next_model`, `second_opinions`, `errors`, `merge_reviews`, `parse_override`), `config.ModelRoutingConfig`

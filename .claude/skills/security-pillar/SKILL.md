@@ -34,6 +34,19 @@ Treat this pillar as **a single veto**: a solution with an unmitigated high-risk
 - TLS 1.2+ everywhere, HSTS on the web, mTLS between services where the risk justifies it.
 - PII minimised, masked in logs, and retention defined.
 
+**Cryptography and encoding** (OWASP ASVS 5.0 V11, NIST SP 800-57; the factory's own standard is `docs/security/cryptography-standard.md`)
+- Keep a crypto inventory in `docs/threat-model.md`: every key, algorithm and certificate, where it's used and who can read it.
+- Data at rest: AES-256-GCM (or ChaCha20-Poly1305) from the platform's library, never hand-written. Envelope encryption: a fresh data key per record or file, wrapped by a KMS key. Never ECB, CBC without a MAC, or a reused nonce.
+- Bind context into the tag: pass tenant id, record id and purpose as associated data, so a ciphertext copied to another tenant or row fails to decrypt.
+- One key per tenant for multi-tenant data (a KMS key or a derived key per tenant), never a shared app-wide key; every query and job scoped to the tenant on the server, and a test that tenant A can't read tenant B.
+- Random values for keys, tokens, IDs that must not be guessed: the OS CSPRNG (`secrets`, `crypto.randomBytes`, `crypto/rand`), 128 bits at least. Never `Math.random`, `random`, timestamps or UUIDv1.
+- Passwords: Argon2id (or scrypt/bcrypt at current cost); never encrypt them, never SHA-x them. Keys derived from secrets: HKDF-SHA256.
+- Hashes: SHA-256 or better; MD5 and SHA-1 for nothing security-related. MACs: HMAC-SHA256, compared in constant time.
+- Signatures and key exchange: Ed25519 or ECDSA P-256 now, with a recorded plan to move to ML-DSA (FIPS 204) and hybrid ML-KEM-768 (FIPS 203) key exchange: NIST IR 8547 deprecates RSA and elliptic curves after 2030 and disallows them after 2035.
+- TLS 1.3 preferred (1.2 minimum) with AEAD suites only; enable the hybrid X25519MLKEM768 group where the platform offers it.
+- Encoding is not encryption: base64, hex, URL encoding hide nothing. Output-encode for the context (HTML, attribute, JS, URL, SQL via parameters); base64url without padding for tokens in URLs; UTF-8 everywhere, normalised (NFC) before comparing.
+- Rotation: keys have a version and a rotation date; data says which key version sealed it, so rotation re-wraps data keys instead of re-encrypting everything.
+
 **Secrets**
 - Kept in Secrets Manager, SSM or Vault, and **referenced** by name, never stored in code, config, images, logs or prompts.
 - Rotation defined; gitleaks in pre-commit and CI.
@@ -75,6 +88,7 @@ Treat this pillar as **a single veto**: a solution with an unmitigated high-risk
 - `CORS: *` together with credentials; disabled TLS verification; auth "temporarily" removed.
 - Secrets or PII in logs or traces; verbose errors returned to clients.
 - A scanner disabled or its threshold lowered to make the build pass.
+- Home-made crypto: own cipher, own padding, own "secret sharing" or key mixing; a key built from images, words or symbols chosen by a person; one encryption key for every tenant.
 
 ## 6. Factory readiness signals (pillar: security)
 `secret_scan`, `container_nonroot`, `codeowners`, `dependency_updates`. Proposed: `image_signed`, `branch_protection`.

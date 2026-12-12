@@ -79,10 +79,30 @@ def make_factory(tmp_path, cfg):
             executor or FakeExecutor(),
             agents or FakeAgentRunner(),
         )
+        f.manager.env_check = _environment_up(f)  # type: ignore[method-assign]
         _CREATED.append(f)
         return f
 
     return make
+
+
+def _environment_up(f: Factory):
+    """Hermetic tests: after a failed command the engine checks the product's environment again (live mode only),
+    which in a real install runs preflight against Docker, the registry and the cluster. Here that would depend on
+    the machine running the tests (no Docker made scan failures read as infra and wait out real backoff), so every
+    factory reports its environment up. A test about an environment being down sets its own `env_check`
+    (tests/test_failure_routes.py)."""
+
+    def env_check(blueprint, grant):  # type: ignore[no-untyped-def]
+        if f.settings.factory_mode != "live":
+            return None
+
+        async def check(untrusted: bool) -> tuple[list[str], list[str]]:
+            return [], ["environment (hermetic test: reported up)"]
+
+        return check
+
+    return env_check
 
 
 async def wait_run(f: Factory, change_id: str, timeout: float = 30) -> ChangeStatus:
