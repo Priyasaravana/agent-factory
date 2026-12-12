@@ -933,12 +933,23 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 46. J2 slices 4 and 5: the "Next iteration" card, and one flow to start an iteration (`4c19e26`, `61096f5`).
 
 ## 🔄 In review
+- `security/envelope-encryption` (2026-12-07, asked for by Saravana 2026-12-07): [ADR-0058](../adr/0058-envelope-encryption.md)
+  (proposed) and the [cryptography standard](../security/cryptography-standard.md). Envelope encryption (`envelope.py`:
+  AES-256-GCM DEK per value, scope required and bound into the tags, one KEK per factory, local or OpenBao/Vault
+  transit, rotation and rewrap), an offline post-quantum recovery key (`recovery.py`: X25519 + ML-KEM-768),
+  `agent-factory keys`, scrypt at OWASP cost with stored parameters (S-14 in part), crypto and encoding rules for
+  generated products in the `security-pillar` skill. Tests: `engine/tests/test_envelope.py`, `auth/tests/test_auth.py`.
 - `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
 
 ## 🗂 Backlog
 - **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory
   reading the mirror and the backup stream, promoted by a person, never two writers) and recovery to a second cloud
   (backups and the mirror replicated to another provider). Placement is Saravana's call.
+- **Encryption at rest, next slices (ADR-0058, proposed 2026-12-07; placement is Saravana's call):** seal holdout
+  scenarios and admin-made repository source settings with `envelope.encrypt` (one-time re-seal of old plaintext); a
+  `key_encryption` point in core, then a customer-KMS KEK in `licensed/` beside ADR-0054; ML-DSA-65 signatures beside
+  Ed25519 for evidence and licences before 2030 (NIST IR 8547); age's post-quantum recipient for backups; the
+  two-tenant test before self-service SaaS (ADR-0051 §9).
 - **The factory beside a company's estate** (added 2026-11-27, research only, kept for reference): environments
   (dev/test/stage/prod with different tools each), short-lived minted credentials, stations owned by teams or an
   accountable person, product visibility by team, audit and encryption, and the factory never a single point of failure,
