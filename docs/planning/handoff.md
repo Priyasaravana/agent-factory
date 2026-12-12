@@ -4,6 +4,15 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
 ## Current state (2026-12-08)
+- **Acceptance and test speed, merged in #228 (2026-12-09).** `licensed/tests/standins/` runs SSO (OIDC, SAML) against
+  Keycloak, SIEM delivery against Vector and KMS signing against moto, all on 127.0.0.1 with a CA made per session
+  (`scripts/standins.sh test`, `scripts/check standins`, CI job `standins`; Linux x86_64 with Java 21). Two product
+  fixes it found: `saml.METADATA_ACCEPT` (Keycloak's 406) and the HEC channel header (`HttpsTransport.channel`).
+  The engine suite runs in parallel (`pytest -n auto`, pytest-xdist) in CI's engine jobs, the in-image run and
+  `scripts/check all`; the shared `make_factory` reports the environment up after a failure (`_environment_up`), so
+  live-mode tests never depend on the machine having Docker (they had failed off CI and slept through real backoff).
+  mypy baseline re-recorded (3 fixed). Still open from this pass: Docker layer caching in CI `images` (23 min, the
+  slowest job), stand-ins for Cloud KMS and Key Vault, and polling Splunk's indexer acknowledgements.
 - **Review update (2026-12-02):** Helm gives each service group access to its Secret mounts. The release rehearsal uses the verified published digests and the factory runtime user.
 - The Helm preview accepts practice mode. Live mode needs a verified isolation boundary for the Docker sidecar.
 - **Phase E, release readiness, on `feat/phase-e-release-readiness`** (2026-12-02; proposals flagged in the PR).

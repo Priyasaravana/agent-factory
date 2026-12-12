@@ -99,6 +99,9 @@ class SamlDenied(SamlInvalid):
     """The identity provider answered with a non-success status (the person was refused or cancelled)."""
 
 
+METADATA_ACCEPT = "application/samlmetadata+xml, application/xml;q=0.9, text/xml;q=0.8"
+
+
 def _parser() -> etree.XMLParser:
     # XXE and billion laughs: no DTD, no entities, no network; documents with a DOCTYPE are refused before this
     return etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
@@ -469,7 +472,9 @@ class SamlProvider:
                 return self._idp
             try:
                 if remote:
-                    status, body = self.http("GET", src, {"Accept": "application/samlmetadata+xml"}, None)
+                    # the media type first, then plain XML: Keycloak answers 406 to the metadata type alone, and
+                    # many providers serve metadata as application/xml or text/xml (found by the stand-in tests)
+                    status, body = self.http("GET", src, {"Accept": METADATA_ACCEPT}, None)
                     if status != 200:
                         raise SamlInvalid(f"identity provider metadata returned HTTP {status}")
                 else:

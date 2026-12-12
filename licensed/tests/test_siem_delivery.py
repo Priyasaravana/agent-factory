@@ -653,3 +653,40 @@ def test_an_http_error_from_urllib_is_reported_as_its_code_only():
     with pytest.raises(delivery.DeliveryError) as err:
         t.send(["{}"])
     assert str(err.value) == "HTTP 500"
+
+
+def test_hec_batches_carry_one_stable_channel_per_destination():
+    """Found by the Vector stand-in: Splunk with indexer acknowledgement refuses a batch without
+    X-Splunk-Request-Channel ("Data channel is missing", code 10). The channel is stable for a destination, so it
+    survives restarts, and differs between destinations; NDJSON destinations don't send one."""
+    sent = []
+
+    class Resp:
+        status = 200
+
+        def read(self, n):
+            return b'{"text":"Success","code":0}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout):
+        sent.append(dict(req.header_items()))
+        return Resp()
+
+    url = "https://splunk.test/services/collector/event"
+    a = delivery.HttpsTransport(url, "splunk-hec", "tok", opener=opener)
+    a.send(['{"seq":1}'])
+    delivery.HttpsTransport(url, "splunk-hec", "tok", opener=opener).send(['{"seq":2}'])
+    delivery.HttpsTransport("https://other.test/services/collector/event", "splunk-hec", "tok", opener=opener).send(
+        ["{}"]
+    )
+    delivery.HttpsTransport("https://siem.test/x", "ndjson", opener=opener).send(["{}"])
+    channels = [h.get("X-splunk-request-channel") for h in sent]
+    assert channels[0] == channels[1] == a.channel and channels[2] != channels[0] and channels[3] is None
+    import uuid
+
+    uuid.UUID(channels[0])  # a GUID, as Splunk requires
