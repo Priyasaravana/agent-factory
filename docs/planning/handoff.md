@@ -1,9 +1,20 @@
-# Agent Factory: handoff (updated 2026-11-29)
+# Agent Factory: handoff (updated 2026-12-02)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-11-29)
+## Current state (2026-12-02)
+- **More than one model, in review on `feat/multi-model-routing`** (2026-12-02, from main `4f556a9`;
+  [ADR-0055](../adr/0055-multi-model-routing.md), proposed). Code map: `model_routing.py` (pure: `effective`, `chain_for`,
+  `fails_over`, `next_model`, `second_opinions`, `errors`, `merge_reviews`, `parse_override`), `config.ModelRoutingConfig`
+  (validated at load), `StationContext.routing` / `agent(model=…)` (failover loop, `model_failover` events,
+  `last_model`), `stations._second_opinions` (code-review), actions `get_model_routing` / `set_model_routing` (admin
+  through `identity.requires_admin`; override in `meta.model_routing`), `web/src/components/ModelRouting.tsx` on the
+  Integrations page, `FakeAgentRunner.model_fail` / `review_findings`. Tests: `engine/tests/test_model_routing.py`.
+  **Live check (Saravana):** turn it on with `judgment: [opus, sonnet]`, run a product while Opus is out of quota and
+  see `model_failover` events instead of a pause; then a `gpt-5` second opinion through the litellm gateway.
+
+## Earlier state (2026-11-29)
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;
   [ADR-0054](../adr/0054-customer-kms-signing.md), proposed; the number follows #223's SIEM ADR and may need a bump).
   Code map: core `signing.py` (`blob_of`, `public_key`, `key_type`, `_verify_raw`: ECDSA P-256, RSA SHA-2), `evidence.py`

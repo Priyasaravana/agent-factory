@@ -93,14 +93,15 @@ def current_identity() -> Identity:
 
 
 def requires_admin(method: str, path: str) -> bool:
-    """Changing workflows, the skills library or the repository sources (ADR-0047: which credentials
-    reach which repos), approving a risky change (ADR-0027), naming a product's owner (principle 7) and
-    moving a team repo to another source is admin work; everyone signed in can order, give feedback,
-    operate runs and read everything."""
+    """Changing workflows, the skills library, the repository sources (ADR-0047: which credentials
+    reach which repos) or model routing (ADR-0055: which models every agent uses), approving a risky
+    change (ADR-0027), naming a product's owner (principle 7) and moving a team repo to another
+    source is admin work; everyone signed in can order, give feedback, operate runs and read
+    everything."""
     if method in {"GET", "HEAD", "OPTIONS"}:
         return False
     return (
-        path.startswith(("/api/workflows", "/api/skills", "/api/repo-sources"))
+        path.startswith(("/api/workflows", "/api/skills", "/api/repo-sources", "/api/model-routing"))
         or (path.startswith("/api/changes/") and path.endswith("/risk/approve"))
         or (path.startswith("/api/products/") and path.endswith(("/owner", "/repo-source")))
     )
