@@ -13,7 +13,8 @@ welcomes contributions; `licensed/` is under a commercial licence and is maintai
 Every commit is signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you
 certify that you wrote the change or have the right to submit it under the project's licence. Sign off with
 `git commit -s`; the trailer must name the commit author's email. CI (`scripts/dco-check.py`) checks every commit of a
-pull request. We don't ask for a contributor licence agreement.
+pull request (Dependabot's commits excepted: a bot cannot certify, so whoever merges them answers for them). We
+don't ask for a contributor licence agreement.
 
 ## Making a change
 1. Branch from `main`.
