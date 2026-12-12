@@ -55,6 +55,7 @@ MEMBER_ACTIONS = {
     "retire_product",
     "run_preflight",
     "log_decision",
+    "estimate_costs",  # a what-if: changes nothing (ADR-0056)
 }
 STEERING = {
     "reseal_change_evidence",

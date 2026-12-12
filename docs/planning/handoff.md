@@ -13,6 +13,14 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   Integrations page, `FakeAgentRunner.model_fail` / `review_findings`. Tests: `engine/tests/test_model_routing.py`.
   **Live check (Saravana):** turn it on with `judgment: [opus, sonnet]`, run a product while Opus is out of quota and
   see `model_failover` events instead of a pause; then a `gpt-5` second opinion through the litellm gateway.
+- **Cost by model and vendor, same branch** ([ADR-0056](../adr/0056-cost-by-model-and-vendor.md), proposed). Code map:
+  `pricing.py` (pure: `Price`, `SHIPPED`/`SHIPPED_AS_OF`, `normalise`, `from_config`, `from_litellm`, `book`,
+  `book_from`, `price_call`, `estimate`), `config.ModelPrice` / `model_prices`, `LiteLLMGateway._read_prices`
+  (`/model/info`) and `Preflight._keep_gateway_prices` (`meta.model_prices_gateway`), `StationContext.prices` and the
+  re-pricing before `_charge`, `observe.AgentCall` (`tier`, `pricing`), `overview.delivered_new`, actions
+  `get_cost_estimate` / `estimate_costs`, the Cost section of `ModelRouting.tsx`. Tests: `engine/tests/test_pricing.py`.
+  **Live check (Saravana):** with the gateway on, open Integrations → Models and check the price table shows Gemini
+  (or any `model_list` entry) with source "gateway"; after one live product, compare the estimate with its recorded cost.
 
 ## Earlier state (2026-11-29)
 - **Phase D, customer KMS signing, in review on `feat/kms-signing`** (2026-11-28, from main `340127c`;

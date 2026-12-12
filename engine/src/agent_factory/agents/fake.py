@@ -53,10 +53,21 @@ class FakeAgentRunner:
     # findings a spec review on a given model adds, call by call (a second opinion that disagrees,
     # ADR-0055); e.g. {"gpt-5": [[{"severity": "blocker", "message": "...", "file": "app/main.py"}]]}
     review_findings: dict[str, list[list[dict[str, Any]]]] = field(default_factory=dict)
+    # tokens each successful call on a model reports, with the CLI's own figure as `cost_usd`
+    # (ADR-0056: the factory re-prices them); e.g. {"gemini-2.5-pro": {"input": 1e6, "output": 1e5}}
+    usage: dict[str, dict[str, float]] = field(default_factory=dict)
     calls: list[AgentRequest] = field(default_factory=list)
     _risky_state: str = "pending"  # pending -> written -> removed
 
     async def run(self, req: AgentRequest, sink: EventSink) -> AgentResult:
+        res = await self._run(req, sink)
+        if res.ok and req.model in self.usage:
+            u = self.usage[req.model]
+            res.usage = {req.model: {"cost_usd": 0.0, **u}}
+            res.cost_usd = float(u.get("cost_usd", 0.0))
+        return res
+
+    async def _run(self, req: AgentRequest, sink: EventSink) -> AgentResult:
         self.calls.append(req)
         await sink("agent", {"text": f"[dry-run] {req.role} working on {req.station}"})
         await sink("transcript", {"type": "text", "text": f"[dry-run] {req.role} reads AGENTS.md first"})

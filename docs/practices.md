@@ -116,7 +116,7 @@ Readiness signals only (21 + secret scan), pinned by `tests/test_pillars.py`. Tr
 | Reliability | 🟡 | `make backup` / `restore` / `upgrade`, loop and usage limits, SQLite reads under the lock · ✅ failure classes with retries and backoff, time limits in agent time (ADR-0043) · ✅ no single model: failover chains per tier, off by default, switchable at runtime (ADR-0055) · ⬜ single node, no HA, Postgres deferred |
 | Performance & scalability | ⬜ | no measured capacity · parallel tasks (DAG) later |
 | Operability & observability | 🟡 | event log, per-call records, transcripts, Outcomes, runbook · ⬜ OpenTelemetry GenAI export |
-| Cost | ✅ | cost per delivered change (failed changes included), usage limits, model tiers per agent |
+| Cost | ✅ | cost per delivered change (failed changes included), usage limits, model tiers per agent · ✅ every call priced by its model and vendor, and a what-if estimate per model mix (ADR-0056) |
 | Interoperability | 🟡 | OpenAPI-first API, API tokens · ⬜ MCP integrations, issue intake, Backstage/Port plugin |
 | Usability | 🟡 | new UI, themes, ⌘K · product and change pages: a "Needs you" panel with the pending actions (engine-decided, `GET /api/attention`), collapsible panels with one-line summaries, events levelled error/warn/info/debug by the engine; no sideways scroll at 390 px · ⬜ accessibility check on the factory UI |
 | Maintainability | 🟡 | ruff, mypy (with a baseline), tsc, engine + e2e tests · `actions.py` is ~1,800 lines |

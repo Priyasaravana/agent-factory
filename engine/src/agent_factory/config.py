@@ -560,6 +560,17 @@ class SecondOpinionConfig(BaseModel):
     mode: Literal["strict", "advisory"] = "strict"  # strict: any model's blocker blocks
 
 
+class ModelPrice(BaseModel):
+    """One model's price (ADR-0056), USD per million tokens. Wins over the gateway's and the shipped
+    list prices: a negotiated rate, a vendor the gateway doesn't price, a local model at 0."""
+
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(default=None, ge=0)  # None: priced as input
+    cache_write: float | None = Field(default=None, ge=0)  # None: priced as input
+    vendor: str = ""
+
+
 class ModelRoutingConfig(BaseModel):
     """Several models per tier, so no one model is a single point of failure (ADR-0055).
 
@@ -644,6 +655,8 @@ class FactoryConfig(BaseModel):
     model_gateway: ModelGatewayConfig = ModelGatewayConfig()
     # more than one model (ADR-0055): failover chains per tier, station pins, second opinions
     model_routing: ModelRoutingConfig = ModelRoutingConfig()
+    # model -> price (USD / MTok) over the gateway's and the shipped list prices (ADR-0056)
+    model_prices: dict[str, ModelPrice] = Field(default_factory=dict)
     # org roles a station may name as its owner, besides the built-in ones (ADR-0037):
     # product-owner, tech-lead, security, qa. Id -> title, e.g. {release-manager: Release manager}
     roles: dict[str, str] = Field(default_factory=dict)

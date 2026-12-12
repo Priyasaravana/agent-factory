@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Cpu, RotateCcw, Save } from "lucide-react";
+import { ArrowRight, Cpu, CircleDollarSign, RotateCcw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, unwrap } from "../api/client";
@@ -12,6 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 
 type View = components["schemas"]["ModelRoutingView"];
 type Input = components["schemas"]["ModelRoutingInput"];
+type Estimate = components["schemas"]["CostEstimateView"];
+type PriceRow = components["schemas"]["PriceView"];
+
+const usd = (n: number | null | undefined) => (n == null ? "–" : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`);
+const SOURCE: Record<string, string> = { config: "your rate", gateway: "gateway", shipped: "list price" };
 
 const TIERS = [
   { id: "judgment", label: "Judgment", hint: "intake, design, review, acceptance" },
@@ -135,25 +140,40 @@ export function ModelRoutingCard() {
     mutationFn: (body: Input) => unwrap(api.PUT("/api/model-routing", { body })),
     onSuccess: (v) => {
       qc.setQueryData(["model-routing"], v);
+      qc.invalidateQueries({ queryKey: ["cost-estimate"] });
       toast.success(v.source === "config" ? "Back to the config's settings" : "Model routing saved");
     },
   });
   const v = q.data;
   const editable = admin && !!v?.editable;
 
-  const submit = () => {
-    if (!draft) return;
+  const body = (d: Draft): Input => {
     const chains: Record<string, string[]> = {};
-    for (const t of TIERS) if (list(draft.chains[t.id]).length) chains[t.id] = list(draft.chains[t.id]);
-    save.mutate({
-      enabled: draft.enabled,
-      failover: draft.failover,
+    for (const t of TIERS) if (list(d.chains[t.id]).length) chains[t.id] = list(d.chains[t.id]);
+    return {
+      enabled: d.enabled,
+      failover: d.failover,
       chains,
-      stations: parsePins(draft.pins),
-      second_opinion: { enabled: draft.so, models: list(draft.soModels), mode: draft.soMode },
+      stations: parsePins(d.pins),
+      second_opinion: { enabled: d.so, models: list(d.soModels), mode: d.soMode },
       reset: false,
-    });
+    };
   };
+  const submit = () => draft && save.mutate(body(draft));
+  // what a new product costs with the settings on screen (nothing is saved), and with those in force
+  const [debounced, setDebounced] = useState<Input | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    const t = setTimeout(() => setDebounced(body(draft)), 400);
+    return () => clearTimeout(t);
+  }, [draft]);
+  const whatIf = useQuery({
+    queryKey: ["cost-estimate", debounced],
+    queryFn: () => unwrap(api.POST("/api/cost-estimate", { body: debounced as Input })),
+    enabled: !!debounced,
+    placeholderData: (prev) => prev,
+  });
+  const current = useQuery({ queryKey: ["cost-estimate"], queryFn: () => unwrap(api.GET("/api/cost-estimate")) });
   const set = (patch: Partial<Draft>) => draft && setDraft({ ...draft, ...patch });
 
   return (
@@ -285,6 +305,8 @@ export function ModelRoutingCard() {
               </div>
             </div>
 
+            <Costs estimate={whatIf.data} current={current.data} />
+
             {editable && (
               <div className="flex flex-wrap justify-end gap-2">
                 {v.source === "admin" && (
@@ -301,5 +323,81 @@ export function ModelRoutingCard() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Cost by model and vendor (ADR-0056): each model's price and where it comes from, and what a new
+ * product costs with the settings on screen, beside the settings in force. */
+function Costs({ estimate, current }: { estimate?: Estimate; current?: Estimate }) {
+  if (!estimate) return null;
+  const unpriced = estimate.unpriced ?? [];
+  const prices = estimate.prices ?? [];
+  const changed = current?.usd != null && estimate.usd != null && Math.abs(current.usd - estimate.usd) > 0.005;
+  return (
+    <div className="grid gap-3" data-testid="model-costs">
+      <h3 className="m-0 flex items-center gap-2 text-sm font-semibold">
+        <CircleDollarSign className="size-4 text-primary" /> Cost
+      </h3>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-muted/50 p-3 text-sm">
+        {estimate.usd != null ? (
+          <>
+            <span className="text-2xl font-semibold tracking-tight" data-testid="cost-per-product">
+              {usd(estimate.usd)}
+            </span>
+            <span className="text-muted-foreground">per new product with these models</span>
+            {changed && (
+              <span className={cn("pill", estimate.usd! < current!.usd! ? "ok" : "warn")}>
+                {estimate.usd! < current!.usd! ? "cheaper" : "dearer"} than now ({usd(current!.usd)})
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="text-muted-foreground">{estimate.text}</span>
+        )}
+      </div>
+      {estimate.usd != null && <p className="m-0 text-xs text-muted-foreground">{estimate.text}</p>}
+      {unpriced.length > 0 && (
+        <p className="m-0 text-xs text-warn">
+          No price for {unpriced.join(", ")}: add it under <code>model_prices</code> in the config, or serve it
+          through the gateway, which knows most vendors' prices.
+        </p>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <th className="py-1 pr-3 font-medium">model</th>
+              <th className="py-1 pr-3 font-medium">vendor</th>
+              <th className="py-1 pr-3 text-right font-medium">input</th>
+              <th className="py-1 pr-3 text-right font-medium">output</th>
+              <th className="py-1 pr-3 text-right font-medium">cache read</th>
+              <th className="py-1 font-medium">price from</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {prices.map((p: PriceRow) => (
+              <tr key={p.model}>
+                <td className="py-1.5 pr-3 font-mono text-xs">{p.model}</td>
+                <td className="py-1.5 pr-3">{p.vendor || "–"}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums">{usd(p.input)}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums">{usd(p.output)}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums">{usd(p.cache_read ?? p.input)}</td>
+                <td className="py-1.5">
+                  {p.priced ? (
+                    <span className="text-xs text-muted-foreground">
+                      {SOURCE[p.source] ?? p.source}
+                      {p.as_of ? `, ${p.as_of}` : ""}
+                    </span>
+                  ) : (
+                    <span className="pill warn">no price</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="m-0 mt-1 text-xs text-muted-foreground">US dollars per million tokens.</p>
+      </div>
+    </div>
   );
 }

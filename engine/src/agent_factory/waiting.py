@@ -8,7 +8,8 @@ Pure. Three rules that keep a pause or a budget hold honest about what it is wai
    gives no time for it, so any time shown is the factory's estimate and is labelled so. Throttles
    back off (2, 4, 8, 16, 30 minutes) and stop after `MAX_THROTTLES` pauses in a row: then a person
    looks, rather than the factory waking forever.
-2. **Two meters (L-5).** The agent CLI prices each call itself (`cost_usd`, Anthropic list prices);
+2. **Two meters (L-5).** The factory prices each call itself (`cost_usd`: its price book by model and
+   vendor, ADR-0056; the agent CLI's own figure only for a model the book doesn't know);
    with a gateway (ADR-0036) the gateway prices it too (`spend_usd`), and the gateway's figure is the
    one its per-call cap is enforced on. A change records both; neither is silently taken for the
    other. `disagree` says when they are far enough apart that a forecast on one is not a forecast on
@@ -113,9 +114,9 @@ def disagree(cli_usd: float, gateway_usd: float | None) -> str | None:
     if hi - lo < DISAGREE_USD or (lo > 0 and hi / lo < DISAGREE_RATIO):
         return None
     ratio = f"{hi / lo:.1f}×" if lo > 0 else "more than"
-    higher = "gateway" if gateway_usd > cli_usd else "agent CLI"
+    higher = "gateway" if gateway_usd > cli_usd else "factory"
     return (
-        f"the two cost meters disagree: agent CLI ${cli_usd:.2f}, gateway ${gateway_usd:.2f} "
+        f"the two cost meters disagree: factory ${cli_usd:.2f}, gateway ${gateway_usd:.2f} "
         f"(the {higher} {ratio} the other)"
     )
 
@@ -185,7 +186,7 @@ def budget_hold(u: BudgetUse) -> str:
     """The hold, budget first (UX-15): which cap, where it is set, usage on both meters, what to do."""
 
     def meters(cli: float, gw: float | None) -> str:
-        return f"agent CLI ${cli:.2f}" + (f", gateway ${gw:.2f}" if gw is not None else "")
+        return f"factory ${cli:.2f}" + (f", gateway ${gw:.2f}" if gw is not None else "")
 
     if u.scope == "call":
         head = (
