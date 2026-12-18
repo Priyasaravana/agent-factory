@@ -1,9 +1,11 @@
-# Agent Factory: handoff (updated 2026-12-12)
+# Agent Factory: handoff (updated 2026-12-18)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-12-08)
+## Current state (2026-12-18)
+- **Release v0.1.0:** the build is done and main (`29ecccf`) is green. What's left is under phase E in
+  [roadmap.md](roadmap.md): the `v0.1.0-rc1` tag, the rehearsal, the name and trademark check, the lawyer's review.
 - **Encryption at rest and the cryptography standard, merged in #242 (2026-12-12)** (from main
   `4f556a9`; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
   `encrypt`, `decrypt`, `rewrap`, `key_id`, `LocalKeyring` with `rotate`/`retire`, `TransitKeyring`, `keyring_for`,
@@ -68,7 +70,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   the PR): a proven defect starts a bug change only with `upkeep_start: auto`; the diagnosis uses the judgement model,
   four turns. **Live checks (Saravana):** a mirror repository, then the site-loss drill (failover and failback) to close
   #236.
-## Current state (2026-12-07)
+## Earlier state (2026-12-07)
 - **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
 - The password form now reloads the authenticated session and factory scope together after sign-in.
 - **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, merged in #239** (2026-12-07; [ADR-0056](../adr/0056-compliance-report-pack.md),

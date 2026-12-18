@@ -821,6 +821,10 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 - Licence audit (the Claude Agent SDK and CLI terms, every bundled image, template and skill → `THIRD_PARTY.md`),
   name and trademark, DCO, SECURITY.md, CONTRIBUTING, CODE_OF_CONDUCT, install by compose and Helm, the README
   rewritten to [vision.md](vision.md).
+- **Status (2026-12-18):** every phase A–E build item is merged and CI on main is green. The rehearsal can't start yet: no
+  release tag exists, so no images are published. `release.yml` ran for the first time 2026-12-18, build only, on `29ecccf`:
+  both editions built and checked, SBOMs made; its push and signing steps have not run yet. Next: tag `v0.1.0-rc1` (Saravana's go-ahead), make the published packages public if GitHub
+  created them private, then `scripts/release-rehearsal.sh TAG=v0.1.0-rc1`.
 - A release rehearsal: a fresh install from the public images takes one product through the whole journey, sealed
   and checked with the verifier. Then v0.1.0 tagged and signed. The SaaS design doc (design only).
 - **Done when:** v0.1.0 is public and the rehearsal's bundle verifies.
@@ -931,24 +935,12 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 44. J2 slice 2: next features suggested at each delivery by the architect and the designer, vetted and folded into the work ledger (`94ec787`, `b6538a6`).
 45. J2 slice 3: the engine picks the change kind from the ticked items; `GET /api/products/{id}/next-iteration` (`f21ebdb`).
 46. J2 slices 4 and 5: the "Next iteration" card, and one flow to start an iteration (`4c19e26`, `61096f5`).
+47. Encryption at rest, per-factory keys and the [cryptography standard](../security/cryptography-standard.md) (#242, `9c33dc9`, 2026-12-12; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Nothing is sealed with it yet (backlog). **Left (Saravana):** the live key check in [handoff.md](handoff.md).
+48. More than one model, and cost by model and vendor (#241, `29ecccf`, 2026-12-12; [ADR-0059](../adr/0059-multi-model-routing.md) and [ADR-0060](../adr/0060-cost-by-model-and-vendor.md), proposed). Off by default. **Left (Saravana):** a live failover (a spent Opus window falling to Sonnet), a non-Claude second opinion through the gateway, and the gateway's prices arriving.
+49. Acceptance against Keycloak, Vector and moto, and a parallel suite (#228, `23d3d95`, 2026-12-12).
 
 ## 🔄 In review
-- `security/envelope-encryption` (2026-12-07, asked for by Saravana 2026-12-07): [ADR-0058](../adr/0058-envelope-encryption.md)
-  (proposed) and the [cryptography standard](../security/cryptography-standard.md). Envelope encryption (`envelope.py`:
-  AES-256-GCM DEK per value, scope required and bound into the tags, one KEK per factory, local or OpenBao/Vault
-  transit, rotation and rewrap), an offline post-quantum recovery key (`recovery.py`: X25519 + ML-KEM-768),
-  `agent-factory keys`, scrypt at OWASP cost with stored parameters (S-14 in part), crypto and encoding rules for
-  generated products in the `security-pillar` skill. Tests: `engine/tests/test_envelope.py`, `auth/tests/test_auth.py`.
-- `feat/multi-model-routing` (2026-12-02, asked for by Saravana 2026-12-02; outside phases A–E, its place before
-  v0.1.0 is his call): [ADR-0059](../adr/0059-multi-model-routing.md) (proposed), more than one model. Off by default;
-  failover chains per tier for failures that lie with the model, station pins, second opinions on the code review
-  (merged and judged by the engine), and an admin switch at runtime (Integrations page, `PUT /api/model-routing`).
-  Same branch, 2026-12-02 (asked for by Saravana): [ADR-0060](../adr/0060-cost-by-model-and-vendor.md) (proposed),
-  cost by model and vendor: a price book (config rates, the gateway's LiteLLM prices, Anthropic's dated list), every
-  call priced by the model that ran it, and a what-if estimate per model mix on the Models card.
-  **Left:** a live run with a real failover (a spent Opus window falling to Sonnet) and a non-Claude second opinion
-  through the gateway, and checking the gateway's prices arrive (Saravana).
-- `feat/j2-rollback` (2026-11-01): ADR-0046 (proposed) and J2 rollback slice 1, the last healthy release and rollback.
+- Nothing but Dependabot's updates of 2026-12-15 (#252 to #264) and the draft #133 (checked 2026-12-18).
 
 ## 🗂 Backlog
 - **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory
