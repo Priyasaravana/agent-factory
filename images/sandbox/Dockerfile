@@ -7,7 +7,7 @@ FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48
 #   Dockerfile (this file), claude (the CLI the engine's Agent SDK bundles),
 #   plugin/ (the factory's own skills), egress.py (the allowlist proxy).
 # It holds tools only: no credentials, no Docker CLI, no kubectl, no engine.
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash git make curl jq ripgrep ca-certificates procps less \
