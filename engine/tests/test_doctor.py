@@ -4,6 +4,7 @@ factory never takes over the first one's containers, data or ports."""
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import socket
 import subprocess
@@ -138,8 +139,9 @@ def test_a_busy_port_is_found_and_this_factorys_own_ports_are_not_a_problem():
     assert short.status == D.FAIL and "20" in short.detail
 
 
-def test_a_secrets_folder_the_factorys_user_cannot_open_is_named(tmp_path):
+def test_a_secrets_folder_the_factorys_user_cannot_open_is_named(tmp_path, monkeypatch):
     """2026-12-29, CI on ARM: `make up` made .secrets 0700, so on Linux uid 10001 stopped at start."""
+    monkeypatch.setattr(D, "FACTORY_UID", os.getuid() + 1)  # CI's images job runs this as the factory's own user
     assert D.judge_secrets(tmp_path / "none", linux=True) is None
     folder = tmp_path / ".secrets"
     folder.mkdir()
