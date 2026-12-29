@@ -67,7 +67,7 @@ def test_auth_and_web_images_are_non_root():
     web = (ROOT / "web" / "Dockerfile").read_text()
     assert "nginx-unprivileged" in web, "unprivileged nginx (uid 101)"
     assert "listen 8080;" in (ROOT / "web" / "nginx.conf").read_text()
-    assert "127.0.0.1:8080:8080" in COMPOSE["web"]["ports"]
+    assert COMPOSE["web"]["ports"] == ["127.0.0.1:${FACTORY_UI_PORT:-8080}:8080"]
 
 
 def test_the_model_gateway_is_optional_unprivileged_and_isolated():
@@ -134,7 +134,7 @@ def test_apps_are_never_served_on_the_factory_uis_host():
     assert FactorySection().public_app_base_url == "http://127.0.0.1"
     # the UI itself is published on loopback and reached as localhost; the gateway keeps it there
     conf = (ROOT / "web" / "nginx.conf").read_text()
-    assert "127.0.0.1:8080:8080" in COMPOSE["web"]["ports"]
+    assert COMPOSE["web"]["ports"] == ["127.0.0.1:${FACTORY_UI_PORT:-8080}:8080"]
     assert "$ui_on_app_host" in conf and "return 308 $scheme://localhost$ui_port$request_uri;" in conf
     # and a write to the API or the auth service from another site's page is refused before any check
     for name in ("/api/", "/auth/"):

@@ -152,7 +152,8 @@ class LocalProvider:
         return f"http://{ctx.settings.dind_host}:{ctx.product.host_port}"
 
     def public_url(self, ctx: StationContext) -> str:
-        return off_the_factory_site(f"{ctx.cfg.factory.public_app_base_url}:{ctx.product.host_port}")
+        port = ctx.settings.public_app_port(ctx.product.host_port) if ctx.product.host_port else ctx.product.host_port
+        return off_the_factory_site(f"{ctx.cfg.factory.public_app_base_url}:{port}")
 
     def identity(self, ctx: StationContext) -> dict[str, str]:
         """Where a release of this product runs (ADR-0046), recorded at deploy and checked before a

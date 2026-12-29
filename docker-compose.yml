@@ -1,5 +1,8 @@
 # Everything runs in containers. Nothing but Docker is needed on the host, and
 # the factory never gets the host's Docker socket.
+# One factory is one folder. Another one on the same machine needs its own name and ports (`make instance
+# NAME=…` writes COMPOSE_PROJECT_NAME and the FACTORY_*PORT* lines to .env); with the same name, compose would
+# recreate this one's containers, so `make up` and `make start` refuse that (scripts/doctor.py).
 name: agent-factory
 
 services:
@@ -26,8 +29,8 @@ services:
       # (containers inside dind) can mount a run's worktree — and only that.
       - ./.factory-data:/data
     ports:
-      - "127.0.0.1:8081-8100:8081-8100"  # generated apps (kind NodePorts 30080-30099)
-      - "127.0.0.1:8180:8180"            # generated apps behind the local ingress (ADR-0026)
+      - "127.0.0.1:${FACTORY_APP_PORTS:-8081-8100}:8081-8100"  # generated apps (kind NodePorts 30080-30099)
+      - "127.0.0.1:${FACTORY_INGRESS_PORT:-8180}:8180"  # generated apps behind the local ingress (ADR-0026)
     healthcheck:
       # healthy only with both firewall rules really in place and their watcher running (it reads the
       # rules, not a marker): the factory never starts on a dind without them
@@ -68,6 +71,8 @@ services:
       target: ${FACTORY_EDITION:-core}
     env_file: .env
     environment:
+      FACTORY_MODE: ${FACTORY_MODE:-dry-run}   # .env, or the shell over it (make up-live)
+      APP_PUBLIC_PORTS: ${FACTORY_APP_PORTS:-8081-8100}   # where dind's app ports are published on this machine
       DOCKER_HOST: tcp://docker:2376     # must match the dind cert SAN (see alias above)
       AGENT_FACTORY_EVIDENCE_SIGNER: ${AGENT_FACTORY_EVIDENCE_SIGNER:-local}  # ADR-0051: a named signer fails closed
       DOCKER_TLS_VERIFY: "1"
@@ -106,8 +111,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
       interval: 5s
       timeout: 3s
-      retries: 60                        # live mode: first start creates the kind cluster
-      start_period: 10s
+      retries: 60
+      start_period: 600s                 # live mode: a first start downloads the node image and creates the cluster
     restart: unless-stopped
 
   auth:
@@ -163,7 +168,7 @@ services:
     volumes:
       - gateway-proof-web:/etc/nginx/gateway-proof:ro   # nginx.conf includes it; nginx won't start without
     ports:
-      - "127.0.0.1:8080:8080"            # the factory UI (unprivileged nginx listens on 8080)
+      - "127.0.0.1:${FACTORY_UI_PORT:-8080}:8080"  # the factory UI (unprivileged nginx listens on 8080)
     cap_drop: [ALL]                      # nginx runs as uid 101, needs no capabilities
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped

@@ -2,7 +2,9 @@ name: release
 # Two editions from one tag (ADR-0051): ghcr.io/<owner>/agent-factory (core, Apache-2.0) and
 # ghcr.io/<owner>/agent-factory-enterprise (core plus licensed/). Each is proved to be its edition, then
 # pushed, given an SPDX SBOM, and signed keyless with cosign (GitHub's OIDC identity, no key to keep); the
-# SBOM is attached as a signed attestation. Check one with:
+# SBOM is attached as a signed attestation. Every image is built and checked on real Intel/AMD and ARM machines
+# (never emulated), then the two are joined under one tag, so `docker pull` gets the one that fits. The joined
+# image and each machine's own are all signed. Check one with:
 #   cosign verify ghcr.io/<owner>/agent-factory:<tag> \
 #     --certificate-identity-regexp 'https://github.com/<owner>/agent-factory/.github/workflows/release.yml@refs/tags/v.*' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -21,27 +23,25 @@ permissions:
   contents: read
 
 jobs:
-  images:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-latest}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
       packages: write # push to ghcr.io
-      id-token: write # keyless signing
     env:
       PUSH: ${{ github.event_name == 'push' || inputs.push }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: names and tag
-        run: |
-          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          tag=${GITHUB_REF_NAME}
-          [[ "$GITHUB_REF" == refs/tags/v* ]] || tag="dev-${GITHUB_SHA::12}"
-          echo "CORE=ghcr.io/$owner/agent-factory:$tag" >> "$GITHUB_ENV"
-          echo "ENTERPRISE=ghcr.io/$owner/agent-factory-enterprise:$tag" >> "$GITHUB_ENV"
-          echo "AUTH_CORE=ghcr.io/$owner/agent-factory-auth:$tag" >> "$GITHUB_ENV"
-          echo "AUTH_ENTERPRISE=ghcr.io/$owner/agent-factory-auth-enterprise:$tag" >> "$GITHUB_ENV"
-          echo "WEB=ghcr.io/$owner/agent-factory-web:$tag" >> "$GITHUB_ENV"
+        run: scripts/release-names.sh "-$ARCH" >> "$GITHUB_ENV" && mkdir -p /tmp/release
       - name: build both editions from the same source
         run: |
           docker build -f images/factory/Dockerfile --target core -t "$CORE" .
@@ -57,7 +57,28 @@ jobs:
           ! docker run --rm --entrypoint python "$AUTH_CORE" -c "import agent_factory_licensed" 2>/dev/null
           docker run --rm --entrypoint python "$AUTH_ENTERPRISE" -c \
             "from factory_auth import extensions as e; assert e.load().edition == 'enterprise'"
-      - name: push
+      - name: each image is for this machine
+        run: |
+          for img in "$CORE" "$ENTERPRISE" "$AUTH_CORE" "$AUTH_ENTERPRISE" "$WEB"; do
+            test "$(docker image inspect --format '{{.Architecture}}' "$img")" = "$ARCH"
+          done
+      - name: SBOM of the core image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.CORE }}
+          format: spdx-json
+          output-file: /tmp/release/sbom-core.spdx.json
+          artifact-name: sbom-core-${{ matrix.arch }}.spdx.json
+          upload-artifact: true
+      - name: SBOM of the enterprise image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.ENTERPRISE }}
+          format: spdx-json
+          output-file: /tmp/release/sbom-enterprise.spdx.json
+          artifact-name: sbom-enterprise-${{ matrix.arch }}.spdx.json
+          upload-artifact: true
+      - name: push this machine's images
         if: env.PUSH == 'true'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,35 +87,52 @@ jobs:
           for img in "$CORE" "$ENTERPRISE" "$AUTH_CORE" "$AUTH_ENTERPRISE" "$WEB"; do
             docker push "$img"
             digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$img")
-            echo "$img -> $digest"
-            echo "${img%%:*}@${digest#*@}" >> /tmp/digests
+            echo "$digest" | tee -a /tmp/release/digests
           done
-      - name: SBOM of the core image
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PUSH == 'true'
         with:
-          image: ${{ env.CORE }}
-          format: spdx-json
-          output-file: /tmp/sbom-core.spdx.json
-          upload-artifact: true
-      - name: SBOM of the enterprise image
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ env.ENTERPRISE }}
-          format: spdx-json
-          output-file: /tmp/sbom-enterprise.spdx.json
-          upload-artifact: true
+          name: release-${{ matrix.arch }}
+          path: /tmp/release/
+          retention-days: 7
+
+  # One tag per image over both machines' builds, then everything signed by digest, never by tag.
+  publish:
+    needs: build
+    if: github.event_name == 'push' || inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push the joined images and the signatures to ghcr.io
+      id-token: write # keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {pattern: "release-a*", path: /tmp/release}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: env.PUSH == 'true'
-      - name: sign both images and attest their SBOMs (by digest, never by tag)
-        if: env.PUSH == 'true'
+      - name: names and tag
+        run: scripts/release-names.sh "" >> "$GITHUB_ENV"
+      - name: join, sign and attest
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          core=$(grep "/agent-factory@" /tmp/digests)
-          ent=$(grep "/agent-factory-enterprise@" /tmp/digests)
-          cosign sign --yes "$core"
-          cosign sign --yes "$ent"
-          # the auth and web images are signed too (phase E: the Helm chart installs them by digest)
-          cosign sign --yes "$(grep "/agent-factory-auth@" /tmp/digests)"
-          cosign sign --yes "$(grep "/agent-factory-auth-enterprise@" /tmp/digests)"
-          cosign sign --yes "$(grep "/agent-factory-web@" /tmp/digests)"
-          cosign attest --yes --type spdxjson --predicate /tmp/sbom-core.spdx.json "$core"
-          cosign attest --yes --type spdxjson --predicate /tmp/sbom-enterprise.spdx.json "$ent"
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for img in "$CORE" "$ENTERPRISE" "$AUTH_CORE" "$AUTH_ENTERPRISE" "$WEB"; do
+            name=${img%:*}
+            amd=$(grep "^$name@" /tmp/release/release-amd64/digests)
+            arm=$(grep "^$name@" /tmp/release/release-arm64/digests)
+            docker buildx imagetools create --tag "$img" "$amd" "$arm"
+            joined="$name@$(docker buildx imagetools inspect "$img" --format '{{json .Manifest}}' | jq -r .digest)"
+            platforms=$(docker buildx imagetools inspect "$img" --raw | jq -r '.manifests[].platform | "\(.os)/\(.architecture)"')
+            for p in linux/amd64 linux/arm64; do grep -qx "$p" <<<"$platforms" || { echo "$img has no $p"; exit 1; }; done
+            for ref in "$joined" "$amd" "$arm"; do cosign sign --yes "$ref"; done
+            echo "$img -> $joined"
+          done
+          # what is in an image differs by machine, so each machine's image carries its own SBOM
+          for arch in amd64 arm64; do
+            dir=/tmp/release/release-$arch
+            cosign attest --yes --type spdxjson --predicate $dir/sbom-core.spdx.json "$(grep "^${CORE%:*}@" $dir/digests)"
+            cosign attest --yes --type spdxjson --predicate $dir/sbom-enterprise.spdx.json \
+              "$(grep "^${ENTERPRISE%:*}@" $dir/digests)"
+          done

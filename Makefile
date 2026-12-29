@@ -1,4 +1,4 @@
-.PHONY: help init up up-live down logs ps reset-cluster clean-docker local-ingress reset-admin apps app-login app-password sandbox-check privilege-check backup restore upgrade config-split test lint web-build openapi skills-sync check verify test-changed test-quiet mypy-new mypy-baseline secrets-files baselines licence-issuer licence-issue
+.PHONY: help doctor instance start where init up up-live down logs ps reset-cluster clean-docker local-ingress reset-admin apps app-login app-password sandbox-check privilege-check backup restore upgrade config-split test lint web-build openapi skills-sync check verify test-changed test-quiet mypy-new mypy-baseline secrets-files baselines licence-issuer licence-issue
 
 help:
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -7,15 +7,33 @@ init: ## create .env from the example
 	@test -f .env || cp .env.example .env && echo "edit .env, then: make up"
 	@mkdir -m 700 -p .secrets   # token files, mounted read-only at /run/secrets (S-06)
 
-up: init ## start the factory (mode from .env)
-	python3 scripts/pin-images.py --check-compose
-	docker compose up -d --build
-	@echo "UI  http://localhost:8080   API docs  http://localhost:8080/api/docs (after sign-in)"
-	@echo "NOTE: single instance. If this host is lost, changes and incident response stop until it is restored;"
-	@echo "      keep encrypted backups off this host and run the site-loss drill: docs/recovery.md"
+doctor: ## what this machine has and lacks to run a factory, with the command that fixes each gap
+	@python3 scripts/doctor.py $(ARGS)
+
+instance: ## make this folder a separate factory with free ports: make instance NAME=af-test
+	@test -n "$(NAME)" || { echo "usage: make instance NAME=af-test"; exit 2; }
+	@python3 scripts/instance.py "$(NAME)"
+
+start: init ## check this machine, then build, start, wait until ready and say where to sign in
+	@python3 scripts/doctor.py $(ARGS)
+	@python3 scripts/pin-images.py --check-compose
+	docker compose up -d --build --wait --wait-timeout 1800
+	@$(MAKE) --no-print-directory where
+
+where: ## this factory's address, and the first sign-in while it is unused
+	@echo "UI  http://$$(docker compose port web 8080 | sed 's/^127\.0\.0\.1/localhost/')   (API docs at /api/docs after sign-in)"
 	@docker compose exec -T auth sh -c 'test -f /data/initial-admin-password && echo "first sign-in: admin / $$(cat /data/initial-admin-password)  (change it when asked)"' 2>/dev/null || true
 
-up-live: ## start in live mode (real agents + kind)
+up: init ## start the factory (mode from .env)
+	@python3 scripts/doctor.py --guard
+	python3 scripts/pin-images.py --check-compose
+	docker compose up -d --build
+	@echo "NOTE: single instance. If this host is lost, changes and incident response stop until it is restored;"
+	@echo "      keep encrypted backups off this host and run the site-loss drill: docs/recovery.md"
+	@$(MAKE) --no-print-directory where
+
+up-live: init ## start in live mode (real agents + kind)
+	@python3 scripts/doctor.py --guard
 	python3 scripts/pin-images.py --check-compose
 	FACTORY_MODE=live docker compose up -d --build
 

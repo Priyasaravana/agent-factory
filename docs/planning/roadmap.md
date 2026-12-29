@@ -824,6 +824,13 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 - A release rehearsal: a fresh install from the public images takes one product through the whole journey, sealed
   and checked with the verifier. Then v0.1.0 tagged and signed. The SaaS design doc (design only).
 - **Done when:** v0.1.0 is public and the rehearsal's bundle verifies.
+- **Easy start and ARM (2026-12-29, asked for by Saravana, in review on `feat/easy-start-multi-arch`):** `make doctor`
+  (what a machine has and lacks), `make start`, `make instance` (a second factory with its own name, data and ports);
+  release images for Intel/AMD and ARM, built on real machines of each; CI `e2e-arm` runs the stack on ARM and a second
+  factory beside the first. Also fixed: `make up-live` started practice mode (`.env` won over it), and the rehearsal
+  would have taken over a factory on the same machine. **Left (Saravana):** a run on another Mac and on Intel/AMD.
+  **Not covered:** the release's push, join and signing steps run for the first time at `v0.1.0-rc1`; `local-ingress`
+  on a second factory; other vendors' keys (the compose file passes the model gateway only `ANTHROPIC_API_KEY`).
 
 **After v0.1.0 (2027):** phase **T** is the stations-and-teams slices 1–6 (secret store; teams, rota, RACI and
 modes; the provider framework with Snyk, SonarQube / SonarCloud and Grafana Cloud; station workspaces and discuss
