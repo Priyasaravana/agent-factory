@@ -1,9 +1,11 @@
-# Agent Factory: handoff (updated 2026-12-12)
+# Agent Factory: handoff (updated 2026-12-29)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-12-08)
+## Current state (2026-12-29)
+- **Release v0.1.0:** The 17 dependency updates merged in #279. See phase E in
+  [roadmap.md](roadmap.md): the `v0.1.0-rc1` tag, the rehearsal, the name and trademark check, the lawyer's review.
 - **Encryption at rest and the cryptography standard, merged in #242 (2026-12-12)** (from main
   `4f556a9`; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
   `encrypt`, `decrypt`, `rewrap`, `key_id`, `LocalKeyring` with `rotate`/`retire`, `TransitKeyring`, `keyring_for`,
@@ -15,7 +17,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   backlog). **Live check (Saravana):** `agent-factory keys recovery-init --out <file on a USB key>`, set the public
   half, `keys rotate --confirm`, see `v2.recovery`; optionally `AGENT_FACTORY_KEYRING=transit:factory-kek` against
   OpenBao with `bao secrets enable transit && bao write -f transit/keys/factory-kek derived=true`.
-- **Easy start and ARM, in review on `feat/easy-start-multi-arch`** (2026-12-29, from main `29ecccf`). Code map:
+- **Easy start and ARM, merged in #280** (2026-12-29, from main `29ecccf`). Code map:
   `scripts/doctor.py` (stdlib, Python 3.9+; pure `judge_*`, `--guard` for `make up`), `scripts/instance.py`
   (`with_settings`, `port_sets`), compose `FACTORY_UI_PORT` / `FACTORY_APP_PORTS` / `FACTORY_INGRESS_PORT`,
   `Settings.public_app_port` (dind and the cluster keep 8081-8100; only the published ports move), `release.yml`
@@ -74,7 +76,7 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   the PR): a proven defect starts a bug change only with `upkeep_start: auto`; the diagnosis uses the judgement model,
   four turns. **Live checks (Saravana):** a mirror repository, then the site-loss drill (failover and failback) to close
   #236.
-## Current state (2026-12-07)
+## Earlier state (2026-12-07)
 - **Review update (2026-12-02):** Factory scope uses the factory created at startup. Compliance renders from a verified copy. The browser smoke test checks Insights in Simple and Advanced.
 - The password form now reloads the authenticated session and factory scope together after sign-in.
 - **Phase D, the compliance pack, UI slices 4–6, the factory scope and UI-24, merged in #239** (2026-12-07; [ADR-0056](../adr/0056-compliance-report-pack.md),
