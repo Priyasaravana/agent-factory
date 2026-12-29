@@ -3,7 +3,7 @@
 # It never gets the host Docker socket; it talks to the dind sidecar over TLS.
 # Two editions from one Dockerfile and one tag (ADR-0051): `core` (Apache-2.0, the default target, never sees
 # licensed/) and `enterprise` (core plus the licensed package; its features load only with a valid key).
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS core
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS core
 LABEL org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.title="agent-factory (core)"
 
