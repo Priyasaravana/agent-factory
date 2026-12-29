@@ -318,9 +318,7 @@ export default function ProductPage() {
               <span className="text-muted-foreground">
                 {product.archived_at
                   ? "removed from the cluster"
-                  : product.host_port
-                    ? `will be served on :${product.host_port}`
-                    : "not deployed yet"}
+                  : "not deployed yet"}
               </span>
             )}
           </Fact>

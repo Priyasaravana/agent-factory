@@ -101,10 +101,13 @@ and the goals are in [docs/planning/vision.md](docs/planning/vision.md).
 ## Quick start
 
 ```bash
-cp .env.example .env        # FACTORY_MODE=dry-run by default
-make up                     # builds and starts dind + factory + web
-open http://localhost:8080  # sign in (see docs/runbook.md), create a product, watch the workflow run
+make doctor    # what this machine has and lacks, with the command that fixes each gap (changes nothing)
+make start     # checks again, builds, starts, waits until ready, prints the address and the first sign-in
 ```
+
+Works on Intel/AMD and ARM (Apple Silicon) with Docker. Open the address, create a product and watch the
+workflow run. Already have a factory on this machine? Clone into a new folder and run `make instance NAME=af-test`
+first: it gets its own data and free ports ([runbook](docs/runbook.md#a-second-factory)).
 
 **Dry-run** simulates the agents and commands. Git is still real. Use it to
 try the UI, gates, fix loops and resume without spending any model usage.
@@ -121,7 +124,7 @@ try the UI, gates, fix loops and resume without spending any model usage.
      `.env`, and `model_gateway.provider: litellm` in the config.
 2. To publish generated apps to GitHub, set `GITHUB_TOKEN`, `GIT_AUTHOR_NAME`
    and `GIT_AUTHOR_EMAIL`.
-3. Set `FACTORY_MODE=live`, then `make up`. The first start creates the kind
+3. Set `FACTORY_MODE=live`, then `make start`. The first start creates the kind
    cluster inside the dind container, which takes about 2 minutes.
 4. Create a product. The delivered app is served on `http://localhost:8081`
    (the second product on `:8082`, and so on, up to 20 apps on `:8100`).

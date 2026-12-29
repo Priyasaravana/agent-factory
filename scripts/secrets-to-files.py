@@ -3,7 +3,7 @@
 
     make secrets-files          (scripts/secrets-to-files.py --root .)
 
-Each non-empty token below goes to `.secrets/<name>` (folder 0700, file 0600; gitignored, never in a build) and
+Each non-empty token below goes to `.secrets/<name>` (folder 0711, file 0600; gitignored, never in a build) and
 its `.env` line becomes `<NAME>_FILE=/run/secrets/<name>`: compose mounts `.secrets/` read-only at /run/secrets
 in the factory, and `env://<NAME>` reads the file when a step needs it, so the value is no longer in the engine's
 environment. The old .env is kept as backups/.env.before-secrets-<time> (0600): check the factory, then delete it.
@@ -57,8 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     old_umask = os.umask(0o077)
     try:
-        files_dir.mkdir(mode=0o700, exist_ok=True)
-        files_dir.chmod(0o700)
+        files_dir.mkdir(mode=0o711, exist_ok=True)
+        files_dir.chmod(0o711)  # passed through by the factory's uid on Linux, never listed
         backups = a.root / "backups"
         backups.mkdir(mode=0o700, exist_ok=True)
         keep = backups / f".env.before-secrets-{time.strftime('%Y%m%d-%H%M%S')}"
