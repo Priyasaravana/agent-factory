@@ -821,13 +821,22 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
 - Licence audit (the Claude Agent SDK and CLI terms, every bundled image, template and skill → `THIRD_PARTY.md`),
   name and trademark, DCO, SECURITY.md, CONTRIBUTING, CODE_OF_CONDUCT, install by compose and Helm, the README
   rewritten to [vision.md](vision.md).
-- **Status (2026-12-18):** every phase A–E build item is merged and CI on main is green. The rehearsal can't start yet: no
-  release tag exists, so no images are published. `release.yml` ran for the first time 2026-12-18, build only, on `29ecccf`:
-  both editions built and checked, SBOMs made; its push and signing steps have not run yet. Next: tag `v0.1.0-rc1` (Saravana's go-ahead), make the published packages public if GitHub
-  created them private, then `scripts/release-rehearsal.sh TAG=v0.1.0-rc1`.
+- On 2026-12-18 the [build-only run](https://github.com/Priyasaravana/agent-factory/actions/runs/50376170995)
+  built and checked both editions and generated SBOMs at `29ecccf`. That run predates the ARM release workflow in #280.
+  As of 2026-12-29 there is no release tag. With Saravana's go-ahead, tag `v0.1.0-rc1`, verify publication and
+  signatures for both architectures, make the packages public if needed, then run
+  `scripts/release-rehearsal.sh TAG=v0.1.0-rc1`.
 - A release rehearsal: a fresh install from the public images takes one product through the whole journey, sealed
   and checked with the verifier. Then v0.1.0 tagged and signed. The SaaS design doc (design only).
 - **Done when:** v0.1.0 is public and the rehearsal's bundle verifies.
+- **Easy start and ARM (2026-12-29, asked for by Saravana, merged in #280):** `make doctor`
+  (what a machine has and lacks), `make start`, `make instance` (a second factory with its own name, data and ports);
+  release images for Intel/AMD and ARM, built on real machines of each; CI `e2e-arm` runs the stack on ARM and a second
+  factory beside the first. Also fixed: `make up-live` started practice mode (`.env` won over it), and the rehearsal
+  would have taken over a factory on the same machine; and on Linux `make up` made a `.secrets` folder the factory's
+  user could not open, so it stopped at start. **Left (Saravana):** a run on another Mac and on Intel/AMD.
+  **Not covered:** the release's push, join and signing steps run for the first time at `v0.1.0-rc1`; `local-ingress`
+  on a second factory; other vendors' keys (the compose file passes the model gateway only `ANTHROPIC_API_KEY`).
 
 **After v0.1.0 (2027):** phase **T** is the stations-and-teams slices 1–6 (secret store; teams, rota, RACI and
 modes; the provider framework with Snyk, SonarQube / SonarCloud and Grafana Cloud; station workspaces and discuss
@@ -938,9 +947,11 @@ Slice 0's three decisions are recorded in that page (2026-11-21).
 47. Encryption at rest, per-factory keys and the [cryptography standard](../security/cryptography-standard.md) (#242, `9c33dc9`, 2026-12-12; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Nothing is sealed with it yet (backlog). **Left (Saravana):** the live key check in [handoff.md](handoff.md).
 48. More than one model, and cost by model and vendor (#241, `29ecccf`, 2026-12-12; [ADR-0059](../adr/0059-multi-model-routing.md) and [ADR-0060](../adr/0060-cost-by-model-and-vendor.md), proposed). Off by default. **Left (Saravana):** a live failover (a spent Opus window falling to Sonnet), a non-Claude second opinion through the gateway, and the gateway's prices arriving.
 49. Acceptance against Keycloak, Vector and moto, and a parallel suite (#228, `23d3d95`, 2026-12-12).
+50. All 17 Dependabot updates in #279 (`5a997f8`, 2026-12-29).
+51. Easy start, separate local instances and ARM support in #280 (2026-12-29). See phase E for the remaining live checks.
 
 ## 🔄 In review
-- Nothing but Dependabot's updates of 2026-12-15 (#252 to #264) and the draft #133 (checked 2026-12-18).
+- Draft #133 proposes a description of the problem, audience and value.
 
 ## 🗂 Backlog
 - **Factory continuity, later** (issue #236, ADR-0057 §6, designed not built): a warm SaaS standby (a second factory

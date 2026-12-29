@@ -1,10 +1,23 @@
 # Runbook
 
+## A new machine
+```bash
+git clone https://github.com/Priyasaravana/agent-factory && cd agent-factory
+make doctor
+```
+`make doctor` lists what is installed, what is missing and the command that fixes each gap: Docker and compose, the
+chip type (Intel/AMD and ARM both work), CPU, memory and disk, the tools, the ports, which model access is set (never
+its value) and whether the download hosts answer. It changes nothing. `ARGS=--offline` skips the network part. On
+Windows, run everything inside WSL 2 with Docker Desktop's WSL integration on.
+
+| | Practice mode | Live run |
+|---|---|---|
+| CPUs and memory for Docker | 2 and 4 GB | 6 and 12 GB |
+| Model credential | none | one, in `.env` (below) |
+
 ## First run (dry-run)
 ```bash
-cp .env.example .env
-make up                      # prints the first sign-in if a one-time password was generated
-open http://localhost:8080
+make start                   # checks, builds, starts, waits, prints the address and the first sign-in
 ```
 Sign in as `admin`. Either set `FACTORY_ADMIN_PASSWORD` in `.env` before the
 first start, or use the one-time password `make up` prints
@@ -12,14 +25,40 @@ first start, or use the one-time password `make up` prints
 asked to choose your own. Create a product and watch all 8 stations pass. The generated repo is real: see
 `.factory-data/products/<slug>` (`git log`).
 
+## A second factory
+One factory is one folder: its data is in `.factory-data/`, and its containers, volumes and cluster carry its name. For
+another one on the same machine, clone into a new folder and give it a name before the first start:
+```bash
+make instance NAME=af-test   # writes the name and free ports to .env, e.g. UI 9080, apps 9081-9100
+make start
+```
+Without a name of its own it would take over the first factory's containers, so `make up` and `make start` refuse.
+- The two share nothing but Docker's CPU, memory and disk.
+- Use a private window (or another browser profile) for the second UI: both are `localhost`, and a browser keeps one
+  sign-in per host, so signing in to one signs you out of the other. Their data is not affected.
+- `make local-ingress` (ADR-0026) is for one factory per machine: its app addresses keep port 8180.
+- Remove it with everything it holds: `docker compose -p af-test down -v`, then delete the folder.
+
+## Model access, one key per factory
+Practice mode needs none. For live mode set one in `.env`:
+
+| In `.env` | Billed to | Use it for |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | the key's Claude Console workspace | anything others use, and any test you want to cap or revoke by itself |
+| `CLAUDE_CODE_OAUTH_TOKEN` | your own Claude subscription (`claude setup-token`) | your own use only |
+| `CLAUDE_CODE_USE_BEDROCK=1` and AWS settings | your AWS account | Claude through Amazon Bedrock |
+
+Give each factory its own API key, in its own Console workspace with a spend limit: you see its cost apart and can
+revoke it without stopping another factory. With the model gateway (`COMPOSE_PROFILES=gateway`, ADR-0036) the key stays
+in the gateway, and every agent call gets a virtual key of its own, capped and revoked when the call ends.
+
 ## First live run
-1. Get a token: `claude setup-token` on your Mac. Put it in `.env` as
-   `CLAUDE_CODE_OAUTH_TOKEN`.
+1. Set the model credential in `.env` (above).
 2. Optional: set `GITHUB_TOKEN` (fine-grained, with Administration +
    Contents read/write on your account) so delivered products are pushed as
    private repos.
-3. Set `FACTORY_MODE=live`, then `make up`, then `make logs`. Wait for
-   `[bootstrap] cluster ready`.
+3. Set `FACTORY_MODE=live`, then `make start`. A first start downloads the cluster's node image; `make logs`
+   shows `[bootstrap] cluster ready`.
 4. The header pills should show `live`, `model ready` and `github on`.
 5. Create the product. A first iteration usually takes 20–60 minutes, depending
    on fix loops.

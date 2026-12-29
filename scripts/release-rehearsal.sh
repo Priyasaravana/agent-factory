@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The v0.1.0 release rehearsal (phase E): a FRESH install from the public images takes one product through the whole
-# journey, then its sealed evidence is verified away from the factory. Run on a clean machine with Docker.
+# journey, then its sealed evidence is verified away from the factory. Runs on Intel/AMD and ARM, and beside a factory
+# you already have: it is its own instance (af-rehearsal: own containers, data and ports). Needs Docker, cosign and uv.
+# Remove it afterwards: docker compose -p af-rehearsal down -v
 #
 #   scripts/release-rehearsal.sh TAG=v0.1.0-rc1 [OWNER=priyasaravana] [WORK=/tmp/af-rehearsal]
 #
@@ -13,7 +15,7 @@ REGISTRY_OWNER=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
 WORK=${WORK:-/tmp/af-rehearsal}
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
-command -v cosign >/dev/null || { echo "cosign is required" >&2; exit 1; }
+for tool in cosign uv; do command -v "$tool" >/dev/null || { echo "$tool is required (make doctor says how)" >&2; exit 1; }; done
 start=$(date -u +%s)
 step() { printf '\n== %s (%ss)\n' "$1" "$(( $(date -u +%s) - start ))"; }
 
@@ -35,8 +37,9 @@ auth_image=$(verified_image agent-factory-auth)
 web_image=$(verified_image agent-factory-web)
 docker run --rm --entrypoint agent-factory "$factory_image" edition --require core
 step "3. practice mode up"
-cp .env.example .env
+python3 scripts/instance.py af-rehearsal
 mkdir -p .factory-data .secrets/auth
+ui=http://localhost:$(sed -n 's/^FACTORY_UI_PORT=//p' .env)
 cat > "$WORK/compose.release.yaml" <<EOF
 services:
   factory-init:
@@ -51,9 +54,11 @@ EOF
 export COMPOSE_FILE="docker-compose.yml:$WORK/compose.release.yaml"
 export FACTORY_ADMIN_PASSWORD
 FACTORY_ADMIN_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
-docker compose up -d --no-build --wait
+python3 scripts/doctor.py
+docker compose up -d --no-build --wait --wait-timeout 1800
 step "4. one product, from the home page's API, through the journey (practice mode)"
-python3 web/e2e/smoke.py 2>&1 | tail -5
+uv run -q --python 3.12 --with playwright python -m playwright install chromium
+BASE_URL=$ui uv run -q --python 3.12 --with playwright python web/e2e/smoke.py 2>&1 | tail -5
 step "5. the delivered change's evidence, verified away from the factory"
 fp=$(docker compose exec -T -u factory factory agent-factory evidence-key show | sed -n 's/^fingerprint: //p')
 change=$(docker compose exec -T -u factory factory sh -c 'ls -t /data/artifacts | head -1')

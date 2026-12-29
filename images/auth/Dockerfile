@@ -3,7 +3,7 @@
 # with its own database. The factory never sees passwords or tokens.
 # Two editions (ADR-0051/0052): `core` (local sign-in, the default target) and `enterprise` (plus the licensed
 # single sign-on, which loads only with a licence key that covers `sso`).
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS core
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS core
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=ghcr.io/astral-sh/uv:0.8@sha256:1d31be550ff927957472b2a491dc3de1ea9b5c2d319a9cea5b6a48021e2990a6 /uv /usr/local/bin/
 RUN useradd --create-home --uid 10002 auth && mkdir -p /data && chown auth /data

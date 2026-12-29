@@ -1,10 +1,10 @@
-# Agent Factory: handoff (updated 2026-12-18)
+# Agent Factory: handoff (updated 2026-12-29)
 
 Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds the **current state**
 (replace it at the end of every session) and **how we work** (keep it; add lessons as they're learned).
 
-## Current state (2026-12-18)
-- **Release v0.1.0:** the build is done and main (`29ecccf`) is green. What's left is under phase E in
+## Current state (2026-12-29)
+- **Release v0.1.0:** The 17 dependency updates merged in #279. See phase E in
   [roadmap.md](roadmap.md): the `v0.1.0-rc1` tag, the rehearsal, the name and trademark check, the lawyer's review.
 - **Encryption at rest and the cryptography standard, merged in #242 (2026-12-12)** (from main
   `4f556a9`; [ADR-0058](../adr/0058-envelope-encryption.md), proposed). Code map: `engine/…/envelope.py` (`Scope`,
@@ -17,6 +17,12 @@ Read [README.md](README.md) and [roadmap.md](roadmap.md) first. This page holds 
   backlog). **Live check (Saravana):** `agent-factory keys recovery-init --out <file on a USB key>`, set the public
   half, `keys rotate --confirm`, see `v2.recovery`; optionally `AGENT_FACTORY_KEYRING=transit:factory-kek` against
   OpenBao with `bao secrets enable transit && bao write -f transit/keys/factory-kek derived=true`.
+- **Easy start and ARM, merged in #280** (2026-12-29, from main `29ecccf`). Code map:
+  `scripts/doctor.py` (stdlib, Python 3.9+; pure `judge_*`, `--guard` for `make up`), `scripts/instance.py`
+  (`with_settings`, `port_sets`), compose `FACTORY_UI_PORT` / `FACTORY_APP_PORTS` / `FACTORY_INGRESS_PORT`,
+  `Settings.public_app_port` (dind and the cluster keep 8081-8100; only the published ports move), `release.yml`
+  (`build` per machine, `publish` joins and signs), `scripts/release-names.sh`, CI `e2e-arm`. Tests: `test_doctor.py`,
+  `test_release_workflow.py`. `e2e-arm` is not a required check on main yet: Saravana's call in the ruleset.
 - **Acceptance and test speed, merged in #228 (2026-12-12).** `licensed/tests/standins/` runs SSO (OIDC, SAML) against
   Keycloak, SIEM delivery against Vector and KMS signing against moto, all on 127.0.0.1 with a CA made per session
   (`scripts/standins.sh test`, `scripts/check standins`, CI job `standins`; Linux x86_64 with Java 21). Two product

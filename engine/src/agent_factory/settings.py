@@ -43,8 +43,16 @@ class Settings(BaseSettings):
 
     cluster_name: str = "factory"
     dind_host: str = "dind"  # where kind's NodePorts are reachable from the engine
-    app_host_port_base: int = 8081  # node_ports[i] -> host port base+i
+    app_host_port_base: int = 8081  # node_ports[i] -> host port base+i (inside dind)
+    # where those ports are published on this machine, first-last (compose: FACTORY_APP_PORTS): a second factory
+    # on one machine publishes its apps elsewhere, while dind and the kind cluster keep the same ports
+    app_public_ports: str = "8081-8100"
     cors_origins: str = "http://localhost:8080,http://localhost:5173"
+
+    def public_app_port(self, host_port: int) -> int:
+        """The port a person opens an app on, for its port inside dind."""
+        first = int(self.app_public_ports.split("-", 1)[0])
+        return first + (host_port - self.app_host_port_base)
 
     def model_auth_configured(self) -> bool:
         return bool(self.claude_code_oauth_token or self.anthropic_api_key or self.claude_code_use_bedrock)
