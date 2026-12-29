@@ -5,7 +5,9 @@ help:
 
 init: ## create .env from the example
 	@test -f .env || cp .env.example .env && echo "edit .env, then: make up"
-	@mkdir -m 700 -p .secrets   # token files, mounted read-only at /run/secrets (S-06)
+	@# token files, mounted read-only at /run/secrets (S-06). 711: on Linux the factory's own user (uid 10001) must
+	@# pass through the folder; it can't list it, and every file in it stays 0600
+	@mkdir -m 711 -p .secrets && mkdir -m 711 -p .secrets/auth
 
 doctor: ## what this machine has and lacks to run a factory, with the command that fixes each gap
 	@python3 scripts/doctor.py $(ARGS)

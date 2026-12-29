@@ -828,7 +828,8 @@ hours: each phase is one or a few PRs, built and reviewed by AI, and ends with a
   (what a machine has and lacks), `make start`, `make instance` (a second factory with its own name, data and ports);
   release images for Intel/AMD and ARM, built on real machines of each; CI `e2e-arm` runs the stack on ARM and a second
   factory beside the first. Also fixed: `make up-live` started practice mode (`.env` won over it), and the rehearsal
-  would have taken over a factory on the same machine. **Left (Saravana):** a run on another Mac and on Intel/AMD.
+  would have taken over a factory on the same machine; and on Linux `make up` made a `.secrets` folder the factory's
+  user could not open, so it stopped at start. **Left (Saravana):** a run on another Mac and on Intel/AMD.
   **Not covered:** the release's push, join and signing steps run for the first time at `v0.1.0-rc1`; `local-ingress`
   on a second factory; other vendors' keys (the compose file passes the model gateway only `ANTHROPIC_API_KEY`).
 

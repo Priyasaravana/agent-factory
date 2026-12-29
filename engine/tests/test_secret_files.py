@@ -201,7 +201,7 @@ def test_secrets_move_from_env_to_files_and_env_keeps_only_their_paths(tmp_path)
     secrets = tmp_path / ".secrets"
     assert (secrets / "github_token").read_text() == "ghp_publish_value\n"
     assert (secrets / "repo_github_token").read_text() == "ghp_repo value\n"
-    assert oct(secrets.stat().st_mode)[-3:] == "700" and oct((secrets / "github_token").stat().st_mode)[-3:] == "600"
+    assert oct(secrets.stat().st_mode)[-3:] == "711" and oct((secrets / "github_token").stat().st_mode)[-3:] == "600"
     backups = list((tmp_path / "backups").iterdir())
     assert len(backups) == 1 and oct(backups[0].stat().st_mode)[-3:] == "600", "the old .env, kept privately"
     again = _run_split(tmp_path, (tmp_path / ".env").read_text())

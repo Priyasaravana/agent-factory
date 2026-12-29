@@ -466,6 +466,13 @@ jobs:
           state=$(docker compose ps --status running -q | wc -l)
           test "$state" -eq 4
           curl -fsS -o /dev/null http://localhost:8080/
+      - name: server errors (tracebacks from the stacks' logs)
+        if: failure()
+        run: |
+          for dir in . ../second; do
+            [ -d "$dir" ] && (cd "$dir" && docker compose ps -a && docker compose logs --no-color factory auth web 2>&1 \
+              | grep -E "Traceback|\" 5[0-9][0-9] |level=error|\"ERROR\"|refusing" | tail -40) || true
+          done
       - name: collect logs
         if: always()
         run: docker compose logs --no-color > compose.log 2>&1 || true

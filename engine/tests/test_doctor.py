@@ -138,6 +138,27 @@ def test_a_busy_port_is_found_and_this_factorys_own_ports_are_not_a_problem():
     assert short.status == D.FAIL and "20" in short.detail
 
 
+def test_a_secrets_folder_the_factorys_user_cannot_open_is_named(tmp_path):
+    """2026-12-29, CI on ARM: `make up` made .secrets 0700, so on Linux uid 10001 stopped at start."""
+    assert D.judge_secrets(tmp_path / "none", linux=True) is None
+    folder = tmp_path / ".secrets"
+    folder.mkdir()
+    folder.chmod(0o700)
+    assert D.judge_secrets(folder, linux=False) is None, "Docker Desktop maps owners"
+    closed = D.judge_secrets(folder, linux=True)
+    assert closed.status == D.FAIL and closed.fix == "chmod 711 .secrets"
+    folder.chmod(0o711)
+    assert D.judge_secrets(folder, linux=True).status == D.OK
+    token = folder / "github_token"
+    token.write_text("not-a-real-credential")
+    token.chmod(0o600)
+    unreadable = D.judge_secrets(folder, linux=True)
+    assert unreadable.status == D.FAIL and "github_token" in unreadable.fix
+    assert "not-a-real-credential" not in repr(unreadable)
+    mk = (ROOT / "Makefile").read_text()
+    assert "mkdir -m 711 -p .secrets &&" in mk and "mkdir -m 700" not in mk
+
+
 @pytest.mark.parametrize("bad", ["", "x", "0", "70000", "9000-8000", "80;rm"])
 def test_bad_ports_are_refused(bad):
     with pytest.raises(ValueError):

@@ -33,6 +33,7 @@ DEFAULT_PROJECT = "agent-factory"  # docker-compose.yml's `name:`
 DEFAULT_PORTS = {"FACTORY_UI_PORT": "8080", "FACTORY_APP_PORTS": "8081-8100", "FACTORY_INGRESS_PORT": "8180"}
 MIN_COMPOSE = (2, 20)
 GIB = 1024**3
+FACTORY_UID = 10001  # the factory image's user (ADR-0018)
 # docs/runbook.md: what a live run (a kind cluster, builds, a browser) needs. Practice mode runs on less.
 LIVE_CPUS, LIVE_MEMORY = 6, 12
 PRACTICE_CPUS, PRACTICE_MEMORY = 2, 4
@@ -69,10 +70,10 @@ class Tool:
 
 
 TOOLS = (
-    Tool("git", "clones the repo and keeps the products' history", True, "xcode-select --install", "apt install git"),
-    Tool("make", "runs the commands in the Makefile", True, "xcode-select --install", "apt install make"),
-    Tool("curl", "used by the check scripts", False, "brew install curl", "apt install curl"),
-    Tool("age", "encrypts backups: `make backup` and `make upgrade` refuse without it", False, "brew install age", "apt install age"),
+    Tool("git", "clones the repo and keeps the products' history", True, "xcode-select --install", "sudo apt install git"),
+    Tool("make", "runs the commands in the Makefile", True, "xcode-select --install", "sudo apt install make"),
+    Tool("curl", "used by the check scripts", False, "brew install curl", "sudo apt install curl"),
+    Tool("age", "encrypts backups: `make backup` and `make upgrade` refuse without it", False, "brew install age", "sudo apt install age"),
     Tool("uv", "runs the test suites and the browser test", False, "brew install uv", "curl -LsSf https://astral.sh/uv/install.sh | sh"),
     Tool("cosign", "checks the release images' signatures (the release rehearsal)", False, "brew install cosign", "see docs.sigstore.dev/cosign/system_config/installation"),
 )  # fmt: skip
@@ -204,7 +205,7 @@ def judge_compose(code: int, out: str) -> Result:
     m = re.search(r"(\d+)\.(\d+)", out) if code == 0 else None
     if m is None:
         return Result(FAIL, "docker compose", "the compose plugin is not installed",
-                      "part of Docker Desktop; on Linux: apt install docker-compose-plugin")  # fmt: skip
+                      "part of Docker Desktop; on Linux: sudo apt install docker-compose-plugin")  # fmt: skip
     if (int(m.group(1)), int(m.group(2))) < MIN_COMPOSE:
         return Result(
             FAIL, "docker compose", f"{out} is too old (needs {MIN_COMPOSE[0]}.{MIN_COMPOSE[1]}+)", "update Docker"
@@ -273,6 +274,25 @@ def judge_model(cfg: dict[str, str]) -> Result:
             WARN, "model access", f"{' and '.join(found)} are both set", "keep one, so you know which is billed"
         )
     return Result(OK, "model access", f"{names[found[0]]} is set" + ("" if live else " (practice mode doesn't use it)"))
+
+
+def judge_secrets(folder: Path, linux: bool) -> Result | None:
+    """On Linux the factory's own user (uid 10001) reads the mounted `.secrets` with its real owners and modes; when it
+    can't pass through the folder, it stops at start. Docker Desktop on a Mac hides this. None: nothing to say."""
+    if not linux or not folder.is_dir():
+        return None
+    st = folder.stat()
+    if st.st_uid != FACTORY_UID and not st.st_mode & 0o001:
+        return Result(FAIL, "secrets folder", "the factory's user can't open .secrets", "chmod 711 .secrets")
+    try:
+        files = [f for f in folder.iterdir() if f.is_file()]
+    except PermissionError:  # owned by the factory's user and closed to everyone else: fine
+        return Result(OK, "secrets folder", "belongs to the factory's user")
+    closed = sorted(f.name for f in files if f.stat().st_uid != FACTORY_UID and not f.stat().st_mode & 0o004)
+    if closed:
+        return Result(FAIL, "secrets folder", f"the factory's user can't read {', '.join(closed)}",
+                      f"sudo chown {FACTORY_UID} " + " ".join(f".secrets/{n}" for n in closed))  # fmt: skip
+    return Result(OK, "secrets folder", "readable by the factory's user")
 
 
 def check_ports(cfg: dict[str, str], running: bool) -> list[Result]:
@@ -383,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
         code, ids = run("docker", "compose", "ps", "-q", "web") if (ROOT / ".env").is_file() else (1, "")
         running = instance.status == OK and code == 0 and bool(ids)
     results += check_ports(cfg, running)
+    secrets = judge_secrets(ROOT / ".secrets", platform.system() == "Linux")
+    results += [secrets] if secrets else []
     results.append(judge_model(cfg))
     if not args.offline:
         results.append(check_network(live))
